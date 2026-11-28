@@ -12,19 +12,25 @@
 //	  scratch/<id>/            per-session scratch directory
 //	  skills/<name>/           one self-contained skill directory
 //
-// A project overlay at <project>/.libra-skill/skills/ shadows the global root
-// for a same-named skill.
+// A project overlay at <project>/.libra-skill/skills/ shadows the global
+// root for a same-named skill.
 //
 // The registry itself is a derived cache: the skill's .libravdb is
 // authoritative, and the cache may be deleted and rebuilt at any time.
 package registry
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/xDarkicex/libra-skill/internal/model"
 )
 
 // The names of the files and directories in the storage layout.
@@ -52,6 +58,85 @@ const (
 	// SkillsDir holds skill directories.
 	SkillsDir = "skills"
 )
+
+// RegistryVersion is the version of the registry file's format.
+const RegistryVersion = 1
+
+// ErrRegistryMissing is returned when the registry file does not exist.
+//
+// The registry is a cache: a missing one is an empty one, not an error.
+var ErrRegistryMissing = errors.New("registry is not initialized")
+
+// ErrLockTimeout is returned when a lock cannot be taken in time.
+//
+// The lock is held by something that is not making progress.
+var ErrLockTimeout = errors.New("lock is held by another process")
+
+// Registry is the derived routing cache.
+//
+// It holds published skills only. A draft is never visible here.
+type Registry struct {
+	Version   int              `json:"version"`
+	UpdatedAt string           `json:"updated_at"`
+	Skills    map[string]Entry `json:"skills"`
+}
+
+// Entry is one skill's routing metadata.
+//
+// The fields mirror the published package record so that a caller can route
+// a request without opening the skill's database.
+type Entry struct {
+	SkillID           string            `json:"skill_id"`
+	DBID              string            `json:"db_id"`
+	Name              string            `json:"name"`
+	DisplayName       string            `json:"display_name"`
+	Kind              string            `json:"kind"`
+	Path              string            `json:"path"`
+	Version           string            `json:"version"`
+	PublishedRevision int64             `json:"published_revision"`
+	PublishedLSN      uint64            `json:"published_lsn"`
+	Description       string            `json:"description"`
+	Triggers          model.TriggerSpec `json:"triggers"`
+	Mode              string            `json:"mode"`
+	MaxSteps          int               `json:"max_steps"`
+	Dependencies      []Dependency      `json:"dependencies"`
+	ContentHash       string            `json:"content_hash"`
+	PublishedAt       string            `json:"published_at"`
+}
+
+// Dependency is one cross-skill relationship as the registry records it.
+type Dependency struct {
+	Target     string `json:"target"`
+	Kind       string `json:"kind"`
+	Constraint string `json:"constraint"`
+}
+
+// New returns an empty registry.
+func New() *Registry {
+	return &Registry{
+		Version: RegistryVersion,
+		Skills:  map[string]Entry{},
+	}
+}
+
+// Names returns the names of the published skills, sorted.
+func (r *Registry) Names() []string {
+	names := make([]string, 0, len(r.Skills))
+	for name := range r.Skills {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Entries returns the published skills, sorted by name.
+func (r *Registry) Entries() []Entry {
+	entries := make([]Entry, 0, len(r.Skills))
+	for _, name := range r.Names() {
+		entries = append(entries, r.Skills[name])
+	}
+	return entries
+}
 
 // ResolveRoot returns the storage root.
 //
@@ -140,4 +225,16 @@ func absolute(path string) (string, error) {
 		return "", fmt.Errorf("resolve %q: %w", path, err)
 	}
 	return filepath.Clean(resolved), nil
+}
+
+// nowStamp returns the current time in the format the registry uses.
+func nowStamp() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// marshalIndent renders a value as the pretty JSON the registry uses.
+func marshalIndent(value any) ([]byte, error) {
+	encoded, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(encoded, '\n'), nil
 }

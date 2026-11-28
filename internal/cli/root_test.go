@@ -298,7 +298,7 @@ func TestSuppliedRequiredFlagReachesTheCommand(t *testing.T) {
 }
 
 func TestUnimplementedCommandFails(t *testing.T) {
-	code, _, stderr := run(t, "list")
+	code, _, stderr := run(t, "match")
 	if code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}

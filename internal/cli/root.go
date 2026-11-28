@@ -79,6 +79,12 @@ func newRootCmd(opts *options) *cobra.Command {
 
 	cmd.AddCommand(newCapabilitiesCmd(opts))
 	cmd.AddCommand(newVersionCmd(opts))
+	cmd.AddCommand(newInitCmd(opts))
+	cmd.AddCommand(newListCmd(opts))
+	cmd.AddCommand(newIndexCmd(opts))
+	cmd.AddCommand(newStatusCmd(opts))
+	cmd.AddCommand(newReindexCmd(opts))
+	cmd.AddCommand(newAgentdocsCmd(opts))
 	cmd.SetHelpCommand(newHelpCmd(opts))
 	newSurfaceCommands(cmd, opts)
 

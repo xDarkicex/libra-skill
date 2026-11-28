@@ -141,9 +141,11 @@ type Skill struct {
 	Revision    int64       `json:"revision"`
 
 	// PublishedLSN is the LSN of the publication Revision names.
-	PublishedLSN int64 `json:"published_lsn,omitempty"`
+	PublishedLSN uint64 `json:"published_lsn,omitempty"`
 	// ContentHash is the hash of the published package's content.
 	ContentHash string `json:"content_hash,omitempty"`
+	// PublishedAt is when the revision was published.
+	PublishedAt string `json:"published_at,omitempty"`
 
 	// Behavioural and structural contracts.
 	OutputSchema  *JSONSchema     `json:"output_schema,omitempty"`

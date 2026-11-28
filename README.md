@@ -13,12 +13,26 @@ The implementation follows the phases in [`SPEC.md`](SPEC.md) §16.3.
 **Phase 1 — scaffold (done).** The module, the package layout, and the CLI entry points:
 
 - `cmd/libra-skill` is the process entry point; `internal/cli` builds the command tree.
-- The full command surface of §13.2 is registered, with each command's positional arguments and flags declared as data. Arguments and required flags are validated before the command runs, so a malformed invocation is a usage error (`2`) rather than a stub failure. Only `version` and `capabilities` answer for real; the rest report that they are not implemented yet, and exit `1`.
+- The full command surface of §13.2 is registered, with each command's positional arguments and flags declared as data. Arguments and required flags are validated before the command runs, so a malformed invocation is a usage error (`2`) rather than a stub failure.
 - `internal/errs` holds the eight-code exit taxonomy and the libraVDB error mapping of §14.
 - `internal/output` holds the versioned JSON envelope of §13.1.
 - `internal/model` holds the domain types: skill kinds and states, execution modes, node kinds, the eight edge kinds, dependency kinds, and the `Node`, `Edge`, `Dependency`, `Resource` and `Collection` records whose field names match the collection schemas of §3.4.
-- `internal/registry` resolves the storage root and names the layout of §3.3.
-- `internal/store`, `internal/session`, `internal/runner` and `internal/agentdocs` are the packages the remaining phases fill in.
+- `internal/registry` resolves the storage root, holds `registry.json` under `flock(LOCK_EX)` with an atomic temp-file rename, and resolves the project overlay that shadows the global skills.
+- `internal/store` opens a skill's `.libravdb` with the collection schemas of §3.4 and reads the published package record back. The schema is the contract: a database written with a different one is refused rather than migrated.
+- `internal/agentdocs` writes the managed instruction block into `CLAUDE.md` and `AGENTS.md`.
+
+**Phase 1 (Registry + Host Docs) — done.** These commands answer for real:
+
+| Command | What it does |
+| --- | --- |
+| `init` | Creates the storage root, the routing cache, and the managed instruction block. |
+| `list` | Lists the published skills from the routing cache. No database is opened. |
+| `index` | Prints the routing index the matcher reads. |
+| `reindex` | Rebuilds `registry.json` from the skill databases, one database at a time. |
+| `status` | Compares the cache with the file system; `--integrity` also checks the content hashes. |
+| `agentdocs sync\|status` | Writes or reports the managed instruction block. |
+
+**What is left of P0.** The publication protocol (`draft.json` under `draft.lock`, the `objects/sha256` object store, the `EpochTx` publisher and `publish.journal.json` crash recovery), the session store (per-session locking, identity and LSN pinning, request-id idempotency, typed cleanup), and the restricted script runner (`trust.json`, path containment, process-group termination). The authoring commands (`create`, `node`, `edge`, `commit`, …) report that they are not implemented yet and exit `1`.
 
 Build and test:
 

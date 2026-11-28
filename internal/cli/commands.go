@@ -82,11 +82,7 @@ var (
 // commandSurface is every command SPEC.md names in §13.2.
 var commandSurface = []commandSpec{
 	// Discovery and routing.
-	{name: "list", short: "List the published skills", flags: []flagSpec{
-		{name: "kind", usage: "filter by skill kind (workflow, knowledge, hybrid)", kind: flagString},
-	}},
 	{name: "show", use: "show <skill>", short: "Show a skill's published metadata", args: []argSpec{argSkill}},
-	{name: "index", short: "Print the routing index of published skills"},
 	{name: "match", short: "Match an intent or a file path to candidate skills", flags: []flagSpec{
 		{name: "intent", usage: "the intent to match, in free text", kind: flagString},
 		{name: "file", usage: "a path whose triggers are evaluated", kind: flagString},
@@ -100,16 +96,12 @@ var commandSurface = []commandSpec{
 		{name: "session", usage: "search within a session's pinned revision", kind: flagString},
 	}},
 	{name: "graph", use: "graph <skill>", short: "Print a skill's node graph", args: []argSpec{argSkill}},
-	{name: "status", short: "Report storage, registry and session health", flags: []flagSpec{
-		{name: "integrity", usage: "verify content hashes against the published manifests", kind: flagBool},
-	}},
 	{name: "verify-integrity", short: "Verify stored content against published hashes"},
 	{name: "schema", use: "schema <command>", short: "Print a command's input and output schema", args: []argSpec{
 		{name: "command", required: true, usage: "the command to describe"},
 	}},
 
 	// Lifecycle.
-	{name: "init", short: "Create the storage root"},
 	{name: "create", use: "create <skill>", short: "Create a skill draft", args: []argSpec{argSkill}, flags: []flagSpec{
 		{name: "kind", usage: "the skill kind (workflow, knowledge, hybrid)", kind: flagString, def: "knowledge"},
 		{name: "description", usage: "the semantic trigger summary", kind: flagString},
@@ -157,7 +149,6 @@ var commandSurface = []commandSpec{
 		{name: "message", usage: "the tag message", kind: flagString},
 	}},
 	{name: "history", use: "history <skill>", short: "Show a skill's publication history", args: []argSpec{argSkill}},
-	{name: "reindex", short: "Rebuild registry.json from the skill databases"},
 	{name: "gc", short: "Remove unreferenced objects from the object store"},
 
 	// Authoring CRUD.
@@ -346,16 +337,6 @@ var commandSurface = []commandSpec{
 	{name: "untrust", use: "untrust <skill> <script>", short: "Withdraw a script approval", args: []argSpec{argSkill, argScript}},
 
 	// Host integration.
-	{
-		name:  "agentdocs",
-		short: "Manage the managed instruction block in host agent files",
-		subs: []commandSpec{
-			{name: "sync", short: "Inject or update the managed block", flags: []flagSpec{
-				{name: "target", usage: "the host to write (claude, codex)", kind: flagString, def: "claude"},
-			}},
-			{name: "status", short: "Report the managed block's state"},
-		},
-	},
 	{name: "shim", short: "Export a static SKILL.md or AGENTS.md shim for one skill", flags: []flagSpec{
 		{name: "target", usage: "the host to write (claude, codex)", kind: flagString, def: "claude"},
 		{name: "skill", usage: "the skill to export", kind: flagString, required: true},
