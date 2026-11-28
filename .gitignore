@@ -1,0 +1,18 @@
+# Go build and test artifacts
+/bin/
+/dist/
+*.test
+*.out
+coverage.out
+coverage.html
+*.prof
+
+# Local runtime and generated skill data
+/.libra-skill/
+/data/
+*.libravdb
+
+# Editor and operating system files
+.DS_Store
+.idea/
+.vscode/
