@@ -288,7 +288,7 @@ func TestMissingRequiredFlagIsAUsageError(t *testing.T) {
 }
 
 func TestSuppliedRequiredFlagReachesTheCommand(t *testing.T) {
-	code, _, stderr := run(t, "commit", "my-skill", "--base", "3")
+	code, _, stderr := run(t, "next", "my-skill", "--session", "s1", "--from", "n0")
 	if code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}

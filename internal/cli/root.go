@@ -87,6 +87,7 @@ func newRootCmd(opts *options) *cobra.Command {
 	cmd.AddCommand(newAgentdocsCmd(opts))
 	cmd.SetHelpCommand(newHelpCmd(opts))
 	newSurfaceCommands(cmd, opts)
+	bindLifecycleCommands(cmd, opts)
 
 	// An argument the root did not route to a subcommand is an unknown
 	// command, and the taxonomy calls that a usage error.
@@ -113,7 +114,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	cmd.SetErr(stderr)
 
 	request := scanArgs(cmd, args)
-	if request.version {
+	if request.version && request.command() == "" {
 		return writeVersion(request.json, stdout, stderr)
 	}
 	if request.help && request.json {

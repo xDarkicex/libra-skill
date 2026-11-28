@@ -26,6 +26,8 @@ import (
 	"path/filepath"
 
 	"github.com/xDarkicex/libravdb/libravdb"
+
+	"github.com/xDarkicex/libra-skill/internal/registry"
 )
 
 // The names of the collections a skill's database holds (§3.4).
@@ -34,6 +36,8 @@ const (
 	CollectionSkill = "skill"
 	// CollectionNodes holds the workflow and knowledge nodes.
 	CollectionNodes = "nodes"
+	// CollectionEdges holds versioned edge records for lossless AS OF LSN history.
+	CollectionEdges = "edges"
 	// CollectionResources holds the typed resource manifests.
 	CollectionResources = "resources"
 	// CollectionResourceChunks holds the versioned searchable chunks.
@@ -55,6 +59,9 @@ var ErrDatabaseMissing = errors.New("the skill has no database")
 // The schema is the contract of a published revision, so a database that
 // does not match this build is refused rather than migrated.
 var ErrSchemaMismatch = errors.New("collection schema does not match")
+
+// ErrInvalidSkillName is returned when a skill name is not a safe single-segment identifier.
+var ErrInvalidSkillName = errors.New("invalid skill name")
 
 // DatabaseFile returns the name of a skill's database inside its directory.
 func DatabaseFile(name string) string { return name + ".libravdb" }
@@ -78,6 +85,10 @@ type Store struct {
 // migrated: the schema is the contract, and a store that quietly changed
 // it would change what a published revision means.
 func Open(ctx context.Context, dir string, name string) (*Store, error) {
+	if !registry.ValidSkillName(name) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidSkillName, name)
+	}
+	RegisterEdgeKinds()
 	path := filepath.Join(dir, DatabaseFile(name))
 	db, err := libravdb.Open(libravdb.WithStoragePath(path))
 	if err != nil {
@@ -97,6 +108,9 @@ func Open(ctx context.Context, dir string, name string) (*Store, error) {
 // the skill has no published revision. A caller that means to create a
 // database asks Open for one.
 func OpenExisting(ctx context.Context, dir string, name string) (*Store, error) {
+	if !registry.ValidSkillName(name) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidSkillName, name)
+	}
 	path := filepath.Join(dir, DatabaseFile(name))
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
@@ -167,6 +181,7 @@ func collectionDeclarations() []collectionDecl {
 	return []collectionDecl{
 		{name: CollectionSkill, schema: SkillSchema},
 		{name: CollectionNodes, schema: NodesSchema, graph: true},
+		{name: CollectionEdges, schema: EdgesSchema, indexed: []string{"from", "to", "kind"}},
 		{name: CollectionResources, schema: ResourcesSchema, indexed: []string{"kind", "name"}},
 		{name: CollectionResourceChunks, schema: ResourceChunksSchema, indexed: []string{"resource_id"}},
 		{name: CollectionDependencies, schema: DependenciesSchema},

@@ -62,11 +62,14 @@ func newReindexCmd(opts *options) *cobra.Command {
 // publisher that wrote the cache in between is not overwritten.
 func reindex(ctx context.Context, opts *options) (*ReindexResult, error) {
 	cache := opts.cache()
+	roots := opts.roots()
+	if err := recoverAllJournals(ctx, roots, cache); err != nil {
+		return nil, errs.New(errs.CodeConfig, "recover publications: %v", err)
+	}
 	base, err := cache.Load()
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "read registry: %v", err)
 	}
-	roots := opts.roots()
 	rebuilt, err := rebuildRegistry(ctx, roots)
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "rebuild registry: %v", err)
@@ -222,11 +225,14 @@ func newStatusCmd(opts *options) *cobra.Command {
 // status compares the cache with the file system.
 func status(ctx context.Context, opts *options, integrity bool) (*StatusResult, error) {
 	cache := opts.cache()
+	roots := opts.roots()
+	if err := recoverAllJournals(ctx, roots, cache); err != nil {
+		return nil, errs.New(errs.CodeConfig, "recover publications: %v", err)
+	}
 	loaded, err := cache.Load()
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "read registry: %v", err)
 	}
-	roots := opts.roots()
 	directories, err := roots.Skills()
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "list skills: %v", err)
@@ -361,6 +367,28 @@ func renderStatus(result *StatusResult) string {
 		lines = append(lines, "integrity "+check.Name+": "+state)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// recoverAllJournals reconciles any pending publication journals across the
+// global and project roots before status or reindex runs (§5.2).
+func recoverAllJournals(ctx context.Context, roots registry.Roots, cache *registry.Cache) error {
+	dirs, err := roots.Skills()
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		if !fileExists(store.PublishJournalPath(dir)) {
+			continue
+		}
+		projectOverlay := ""
+		if roots.Project != "" && filepath.Dir(dir) == roots.Project {
+			projectOverlay = roots.Project
+		}
+		if _, err := store.RecoverPublication(ctx, dir, cache, projectOverlay); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fileExists reports whether a path is there.

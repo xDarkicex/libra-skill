@@ -172,6 +172,7 @@ Each skill's `.libravdb` stores only **published** immutable revisions (never un
 | --- | --- | --- |
 | `skill` | Single authoritative package record (`skill_id`, `db_id`, `name`, `kind`, `state`, `published_revision`, `published_lsn`, `version`, `description`, `triggers`, `mode`, `max_steps`, `output_schema`, `required_tools`, `cleanup_policy`, `content_hash`) | Metadata-only |
 | `nodes` | Workflow & knowledge nodes (`id` is the collection record ID) | Native `WithGraph(g)` |
+| `edges` | Versioned edge records (`id`, `kind`, `from`, `to`, `label`, `predicate`, `properties`) providing durable, reopen-safe `AS OF LSN` history for multigraph edges and edge property updates alongside the live native graph | Metadata-only, indexed by `from`, `to`, `kind` |
 | `resources` | Typed resource manifests (`id`, `name`, `kind`, `description`, `media_type`, `size`, `sha256`, `tags`, `indexed`, `read_only`, `timeout_ms`) referencing `objects/sha256/...` | Metadata-only, indexed by `kind`, `name` |
 | `resource_chunks` | Versioned searchable text chunks extracted at `commit` from `indexed: true` text/Markdown resources (`id`, `resource_id`, `resource_name`, `sha256`, `chunk_index`, `section`, `start_line`, `end_line`, `start_byte`, `end_byte`, `content`) | Metadata-only, indexed by `resource_id` |
 | `dependencies` | Authoritative cross-skill relationships (`id`, `target_skill`, `target_skill_id`, `kind`, `version_constraint`, `input_schema`, `output_schema`) | Metadata-only |

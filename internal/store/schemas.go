@@ -55,6 +55,21 @@ var (
 		"updated_at":    libravdb.StringField,
 	}
 
+	// EdgesSchema is the schema of the versioned edge record collection.
+	//
+	// Native graph edges on `nodes` power live traversal, while `edges`
+	// provides durable, reopen-safe AS OF LSN history for multigraph edges
+	// and edge property updates (branch labels and predicates).
+	EdgesSchema = libravdb.MetadataSchema{
+		"id":         libravdb.StringField,
+		"kind":       libravdb.StringField,
+		"from":       libravdb.StringField,
+		"to":         libravdb.StringField,
+		"label":      libravdb.StringField,
+		"predicate":  libravdb.JSONField,
+		"properties": libravdb.JSONField,
+	}
+
 	// ResourcesSchema is the schema of the resource manifest collection.
 	ResourcesSchema = libravdb.MetadataSchema{
 		"id":          libravdb.StringField,
