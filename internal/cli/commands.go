@@ -160,7 +160,7 @@ var commandSurface = []commandSpec{
 			{name: "get", use: "get <skill> <node>", short: "Show one node", args: []argSpec{argSkill, argNode}},
 			{name: "add", short: "Add a node to the draft", args: []argSpec{argSkill}, flags: []flagSpec{
 				{name: "id", usage: "the node's identifier", kind: flagString, required: true},
-				{name: "kind", usage: "the node kind (step, knowledge, branch, checkpoint, subskill)", kind: flagString, def: "step"},
+				{name: "kind", usage: "the node kind (step, knowledge, branch, checkpoint, subskill, fork, join)", kind: flagString, def: "step"},
 				{name: "title", usage: "the node's title", kind: flagString},
 				{name: "instructions", usage: "the node's canonical text", kind: flagString},
 				{name: "mode", usage: "the node's execution mode override", kind: flagString},

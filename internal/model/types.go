@@ -339,12 +339,16 @@ const (
 	NodeCheckpoint NodeKind = "checkpoint"
 	// NodeSubskill delegates to a declared invokes dependency.
 	NodeSubskill NodeKind = "subskill"
+	// NodeFork fans out concurrently to all outgoing next edges.
+	NodeFork NodeKind = "fork"
+	// NodeJoin synchronizes all incoming control-flow predecessors before advancing.
+	NodeJoin NodeKind = "join"
 )
 
-// Valid reports whether the node kind is one of the five defined kinds.
+// Valid reports whether the node kind is one of the defined node kinds.
 func (k NodeKind) Valid() bool {
 	switch k {
-	case NodeStep, NodeKnowledge, NodeBranch, NodeCheckpoint, NodeSubskill:
+	case NodeStep, NodeKnowledge, NodeBranch, NodeCheckpoint, NodeSubskill, NodeFork, NodeJoin:
 		return true
 	}
 	return false

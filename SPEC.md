@@ -77,7 +77,6 @@ type Skill struct {
 - **No daemon, no server, no pgwire.** The CLI is a short-lived process: open at most one skill DB concurrently, do work, close, exit.
 - **No agent execution.** `libra-skill` does not reason or execute workflows on behalf of the host. It validates transitions, serves context, queries collections, and executes explicitly trusted helper scripts at the host's request.
 - **No LLM-based authoring or NL-to-DAG inference.** Authoring commands (`node`, `edge`, `resource`, `commit`) and `ingest` are strictly deterministic.
-- **No parallel fan-out / join scheduling in v1.** A single workflow session maintains one cursor choosing one successor per transition. Parallel workflow scheduling is deferred to P3 / post-v1.
 - **No OS-level sandbox.** The restricted script runner provides path containment, declaration allowlisting, trust verification, env filtering, and process-group timeouts — not seccomp, Landlock, or containers.
 
 ---
@@ -356,13 +355,18 @@ Scripts, references, and assets are typed resources (`kind: script | reference |
 | `branch` | Conditional fork; outgoing `branch` edges carry unique `label`s and optional predicates. |
 | `checkpoint` | Step-budget checkpoint or human-escalation gate. |
 | `subskill` | Delegates to a declared `invokes` dependency; creates a linked child session. |
+| `fork` | Parallel fan-out node; completing it activates all outgoing `next` targets concurrently in `session.active_nodes`. |
+| `join` | Parallel synchronization barrier; waits until all incoming control-flow predecessors have completed before activating. |
 
-### 7.2 Traversal, branching, and terminal nodes
+### 7.2 Traversal, branching, parallel fan-out/join, and terminal nodes
 
-- `next` advances the cursor along `next` or `branch` edges (or `on_failure` on `--status fail`).
-- Branch selection may be **agent-selected** (`--branch <label>`) or **predicate-evaluated** over the submitted structured node result using a bounded predicate set: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `exists`. Arbitrary expression languages are out of scope for v1.
-- A single cursor chooses exactly one successor. Ambiguous transitions (multiple eligible outgoing edges with no `--branch` or matching predicate) return conflict (`4`) and leave cursor, results, and revision unchanged.
-- **Terminal nodes:** A workflow node with zero outgoing `next` and `branch` edges is terminal. Submitting its result via `next --from <terminal_node_id>` validates and records the final node result, clears `current_node`, and transitions the session to `ready_to_finish` (§9.3).
+- `next` advances an active cursor in `session.active_nodes` along `next` or `branch` edges (or `on_failure` on `--status fail`).
+- Branch selection may be **agent-selected** (`--branch <label>`) or **predicate-evaluated** over the submitted structured node result using a bounded predicate set: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `exists`. Arbitrary expression languages are out of scope.
+- For non-`fork` nodes, each cursor chooses exactly one successor. Ambiguous transitions (multiple eligible outgoing edges with no `--branch` or matching predicate) return conflict (`4`) and leave cursors, results, and revision unchanged.
+- **Parallel fan-out (`fork`) and barrier synchronization (`join`):**
+  - Completing a `fork` node activates **all** outgoing `next` targets concurrently in `session.active_nodes` (and hydrates all newly activated nodes and their combined bound resource descriptors).
+  - Advancing a branch into a `join` node records its arrival in `session.join_arrivals[join_id]`. While other incoming predecessors have not yet arrived, `next` returns `waiting_for_join: <join_id>` with the remaining `active_nodes` (or transitions to `failed` if no runnable nodes remain). Once all incoming predecessors have arrived, the `join` node activates in `active_nodes`.
+- **Terminal nodes:** A workflow node with zero outgoing `next` and `branch` edges is terminal. Submitting its result via `next --from <terminal_node_id>` validates and records the node result and removes it from `active_nodes`. Once `active_nodes` is empty, `current_node` is cleared and the session transitions to `ready_to_finish` (§9.3).
 
 ### 7.3 Validation rules (enforced at `validate`, `commit`, and `ingest`)
 
@@ -374,6 +378,7 @@ Scripts, references, and assets are typed resources (`kind: script | reference |
    - Exactly one entry node (designated `entry_node` or unique node with zero incoming control-flow edges).
    - Control-flow subgraph (`next`, `branch`, `on_failure`) is strictly acyclic (knowledge/resource cycles are allowed).
    - Every control-flow node is reachable from the entry node (unless `--allow-unreachable` is explicitly passed).
+   - Every `fork` node has at least two distinct outgoing `next` edges and no outgoing `branch` edges; every `join` node has at least two distinct incoming control-flow predecessors that are unconditionally reachable (via `next` paths) from distinct legs of a common `fork` node so mutually exclusive branches cannot deadlock the barrier.
 6. **Knowledge-only skills (`knowledge`):** require no entry node, terminal node, or control-flow edges.
 7. Every `subskill` node references a declared `invokes` dependency; cross-skill dependency graph has no cycles (explicit cycle path reported on failure).
 8. Every script/reference/asset referenced by a node is declared in `resources` and its source file/object exists.
@@ -449,6 +454,8 @@ Collection schemas and records participate in validation, `commit`, `AS OF LSN` 
   "child_session_ids": [],
   "revision": 3,
   "current_node": "scan",
+  "active_nodes": ["scan"],
+  "join_arrivals": {},
   "status": "active",
   "mode": "read_only",
   "step_count": 1,
@@ -470,14 +477,16 @@ Collection schemas and records participate in validation, `commit`, `AS OF LSN` 
 
 ### 9.3 Node execution, failure, verification, and finalization
 
-1. **Hydrate:** `start` / `next` / `context` / `resume` return the active node's instructions, schemas, tools, and resource descriptors.
-2. **Submit & advance (including terminal nodes):** `next <skill> --session <id> --from <node_id> [--result <json|@path>] [--branch <label>] [--status ok|fail] [--request-id <id>]` validates `--result` against the node's `output_schema`, checks `MaxSteps`, and atomically updates the session:
-   - **Non-terminal node:** resolves the single eligible outgoing transition, appends `node_id` to `completed_nodes`, stores `node_results[node_id]`, and advances `current_node` to the successor.
-   - **Terminal node (zero outgoing `next`/`branch` edges):** validates and stores `node_results[node_id]`, appends `node_id` to `completed_nodes`, sets `current_node: ""`, and transitions session `status` from `active` to `ready_to_finish` (returning `terminal: true, status: "ready_to_finish"`). Calling `next` on a `ready_to_finish` session exits `4` (conflict).
-   - Invalid results or invalid/ambiguous branches leave cursor, results, and session revision untouched.
+1. **Hydrate:** `start` / `next` / `context` / `resume` return the active node(s)' instructions, schemas, tools, and combined bound resource descriptors.
+2. **Submit & advance (including parallel fan-out/join and terminal nodes):** `next <skill> --session <id> --from <node_id> [--result <json|@path>] [--branch <label>] [--status ok|fail] [--request-id <id>]` verifies `node_id` is in `active_nodes`, validates `--result` against the node's `output_schema`, checks `MaxSteps`, and atomically updates the session:
+   - **Standard non-terminal node:** resolves the single eligible outgoing transition, appends `node_id` to `completed_nodes`, stores `node_results[node_id]`, and replaces `node_id` in `active_nodes` with the successor (keeping `current_node` synced to the first active node).
+   - **`fork` node:** removes `node_id` from `active_nodes` and activates all outgoing `next` targets concurrently in `active_nodes`, returning all newly activated nodes and their combined bound resource descriptors.
+   - **Transition into a `join` node:** removes `node_id` from `active_nodes` and records arrival in `join_arrivals[join_id]`. Until all incoming predecessors arrive, returns `waiting_for_join: <join_id>` (or marks the session `failed` if `active_nodes` becomes empty); once all arrive, activates `join_id` in `active_nodes`.
+   - **Terminal node (zero outgoing `next`/`branch` edges):** validates and stores `node_results[node_id]`, appends `node_id` to `completed_nodes`, and removes `node_id` from `active_nodes`. When `active_nodes` becomes empty, clears `current_node: ""` and transitions `status` from `active` to `ready_to_finish` (returning `terminal: true, status: "ready_to_finish"`). Calling `next` on a `ready_to_finish` session exits `4` (conflict).
+   - Invalid results, non-active `--from` nodes, or invalid/ambiguous branches leave cursors, results, and session revision untouched.
 3. **Failure handling (`--status fail`):** If the current node has an eligible `on_failure` edge, advance along it. Otherwise transition status to `failed` — the session remains inspectable and resumable for diagnosis/recovery, and **does not** automatically run cleanup.
 4. **Verification (`verify`):** Validates `--artifact <path>` against the skill's package-level `OutputSchema` and records the verification outcome (`pass` | `fail`, artifact hash, timestamp, errors) in `session.verifications`. `verify` **never** finishes the session or runs cleanup; a failed verification leaves the session recoverable.
-5. **Context recovery (`resume <session> [--max-bytes N]`):** Reconstructs a bounded recovery payload (identity/version, status, current node, completed nodes, results, verifications, remaining budget, current instructions, bound resources) with no dependency on prior LLM conversation history.
+5. **Context recovery (`resume <session> [--max-bytes N]`):** Reconstructs a bounded recovery payload (identity/version, status, `current_node`, full `active_nodes` frontier when parallel branches are active, completed nodes, results, verifications, remaining budget, current instructions, and combined bound resources across active nodes) with no dependency on prior LLM conversation history.
 6. **Finalization (`finish` / `abort`):**
    - `finish --session <id> [--force]` requires `status == "ready_to_finish"` (i.e., the workflow reached and completed a terminal node) AND, if the skill declares a package-level `OutputSchema`, at least one passing `verify` record. Calling `finish` while `active` or without required verification fails with conflict (`4`) unless `--force` is passed (which records `forced_finish: true` in the session audit trail). On success, `finish` transitions status to `finished` and runs the typed `CleanupPolicy`.
    - `abort --session <id>` explicitly terminates a session from any non-terminal status (`active`, `failed`, `ready_to_finish`), transitions status to `aborted`, and runs the typed `CleanupPolicy`.
@@ -662,7 +671,7 @@ internal/
 | **P0** | Skeleton (`go.mod`, `errs`, `output`, `registry`, `agentdocs`); `draft.json` staging; `objects/sha256` immutable store; `.libravdb` publisher with `EpochTx` + `publish.journal.json` recovery; per-session locking, identity/LSN pinning, request-ID idempotency; `trust.json` + restricted script runner + typed cleanup. | Crash-safe publish, concurrent session advancement, pinned resource reads, and trust enforcement pass under `-race`. |
 | **P1** | Complete non-upsert CRUD (`node`, `edge`, `resource`, `collection`, `dep`); relational knowledge collections + `query` (`--collection`/`--where` + read-only `AS OF LSN` `--sql`); two-projection graph validation; `context` selective/bounded hydration + `search` (FTS) + `resume` context recovery. | Knowledge-only skills query without sessions; full CRUD round-trips; bounded hydration & `resume` pass. |
 | **P2** | `ingest`/`export` (`skill.yaml` + `agent-skill`, historical `--revision`); dependency resolver + cycle detection + linked parent/child sessions; deterministic branch predicates; `capabilities --json` + `schema <command> --json`; optional `shim`; golden CLI tests & benchmarks. | All 20 mandatory acceptance tests, Layer 1–4 test suites, and benchmarks pass. |
-| **P3** | Parallel workflow fan-out / join scheduling (deferred post-v1). | Out of scope for v1. |
+| **P3** | Parallel workflow fan-out / join scheduling (`fork` / `join` node kinds, multi-cursor `active_nodes` frontier, `join_arrivals` barrier synchronization). | Fork/join validation, parallel branch completion under `-race`, join barrier gating, and `resume` multi-cursor recovery pass. |
 
 ---
 

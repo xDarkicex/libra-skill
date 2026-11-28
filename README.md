@@ -197,7 +197,7 @@ Agents can inspect the entire contract dynamically via `libra-skill capabilities
 - **No LLM calls, no daemon, no vector/ANN:** `libra-skill` is a deterministic, metadata-only knowledge and state CLI.
 - **Restricted script runner ≠ OS sandbox:** Declared scripts run with the user's OS privileges. `libra-skill` enforces explicit SHA-256 trust (`trust.json`), declaration allowlisting, canonical path/symlink containment, `read_only` mode gating, a minimal environment allowlist, and Unix process-group termination (`Setpgid` + `SIGKILL`) on timeout or 1 MiB output caps — not seccomp, Landlock, or containers.
 - **CLI-boundary enforcement only:** Per-node `Mode`, `RequiredTools`, and `MaxSteps` are emitted as declarative contracts for the host agent; `libra-skill` enforces its own CLI boundary and does not intercept the host agent's own tool calls.
-- **Single cursor in v1:** Parallel workflow fan-out / join scheduling is deferred to P3 (post-v1).
+- **Parallel workflows (`fork` / `join`):** Sessions track an `active_nodes` frontier for `fork` fan-out and `join` barrier synchronization under the per-session lock, allowing concurrent branch workers to advance safely via `next --from <branch>`.
 
 ---
 

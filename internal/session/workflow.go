@@ -46,15 +46,18 @@ type NextRequest struct {
 
 // NextResult is returned after a cursor transition.
 type NextResult struct {
-	SessionID string           `json:"session_id"`
-	Revision  int64            `json:"revision"`
-	Status    string           `json:"status"`
-	Terminal  bool             `json:"terminal,omitempty"`
-	Node      *model.Node      `json:"node,omitempty"`
-	Resources []model.Resource `json:"resources,omitempty"`
-	StepCount int              `json:"step_count"`
-	MaxSteps  int              `json:"max_steps"`
-	Replayed  bool             `json:"replayed,omitempty"`
+	SessionID      string           `json:"session_id"`
+	Revision       int64            `json:"revision"`
+	Status         string           `json:"status"`
+	Terminal       bool             `json:"terminal,omitempty"`
+	Node           *model.Node      `json:"node,omitempty"`
+	Nodes          []model.Node     `json:"nodes,omitempty"`
+	ActiveNodes    []string         `json:"active_nodes,omitempty"`
+	WaitingForJoin string           `json:"waiting_for_join,omitempty"`
+	Resources      []model.Resource `json:"resources,omitempty"`
+	StepCount      int              `json:"step_count"`
+	MaxSteps       int              `json:"max_steps"`
+	Replayed       bool             `json:"replayed,omitempty"`
 }
 
 // VerifyResult is returned after validating an artifact against OutputSchema.
@@ -76,6 +79,7 @@ type ResumeResult struct {
 	Status          string               `json:"status"`
 	Mode            model.ExecutionMode  `json:"mode"`
 	CurrentNode     *model.Node          `json:"current_node,omitempty"`
+	ActiveNodes     []model.Node         `json:"active_nodes,omitempty"`
 	Resources       []model.Resource     `json:"resources,omitempty"`
 	CompletedNodes  []string             `json:"completed_nodes"`
 	NodeResults     map[string]any       `json:"node_results"`
@@ -300,6 +304,7 @@ func buildNewSession(dir string, snap *publishedSnapshot, entryID string, deps m
 		ChildSessionIDs:    []string{},
 		Revision:           1,
 		CurrentNode:        entryID,
+		ActiveNodes:        []string{entryID},
 		Status:             StatusActive,
 		Mode:               snap.skill.Mode,
 		MaxSteps:           snap.skill.MaxSteps,
@@ -392,8 +397,8 @@ func applyNextLocked(ctx context.Context, sess *Session, req NextRequest) (*Next
 	if sess.Status != StatusActive {
 		return nil, fmt.Errorf("%w: session %s is %s", ErrSessionConflict, sess.SessionID, sess.Status)
 	}
-	if sess.CurrentNode != req.From {
-		return nil, fmt.Errorf("%w: session is at node %q, not %q", ErrCursorConflict, sess.CurrentNode, req.From)
+	if !sess.isActiveNode(req.From) {
+		return nil, fmt.Errorf("%w: node %q is not in active frontier %v", ErrCursorConflict, req.From, sess.activeFrontier())
 	}
 	snap, err := loadPinnedSnapshot(ctx, sess)
 	if err != nil {
@@ -434,12 +439,12 @@ func applySuccessTransition(sess *Session, snap *publishedSnapshot, curNode mode
 	if errs := ValidateJSONSchema(curNode.OutputSchema, req.Result); len(errs) > 0 {
 		return nil, fmt.Errorf("%w: %s", ErrSchemaValidation, strings.Join(errs, "; "))
 	}
+	if curNode.Kind == model.NodeFork {
+		return applyForkFanout(sess, snap, req)
+	}
 	outgoing := outgoingForwardEdges(snap.edges, req.From)
 	if len(outgoing) == 0 {
 		return completeTerminalNode(sess, req), nil
-	}
-	if sess.MaxSteps > 0 && sess.StepCount >= sess.MaxSteps {
-		return nil, fmt.Errorf("%w: reached max_steps=%d", ErrBudgetExceeded, sess.MaxSteps)
 	}
 	chosen, err := selectOutgoingEdge(outgoing, req.Branch, req.Result)
 	if err != nil {
@@ -453,18 +458,22 @@ func completeTerminalNode(sess *Session, req NextRequest) *NextResult {
 		sess.NodeResults[req.From] = req.Result
 	}
 	sess.CompletedNodes = append(sess.CompletedNodes, req.From)
-	sess.CurrentNode = ""
-	sess.Status = StatusReadyToFinish
+	sess.removeActiveNode(req.From)
 	sess.BranchHistory = append(sess.BranchHistory, BranchStep{
 		From: req.From, Status: "ok", Timestamp: nowRFC3339(),
 	})
+	terminal := len(sess.ActiveNodes) == 0
+	if terminal {
+		sess.Status = StatusReadyToFinish
+	}
 	return &NextResult{
-		SessionID: sess.SessionID,
-		Revision:  sess.Revision + 1,
-		Status:    StatusReadyToFinish,
-		Terminal:  true,
-		StepCount: sess.StepCount,
-		MaxSteps:  sess.MaxSteps,
+		SessionID:   sess.SessionID,
+		Revision:    sess.Revision + 1,
+		Status:      sess.Status,
+		Terminal:    terminal,
+		ActiveNodes: sess.activeFrontier(),
+		StepCount:   sess.StepCount,
+		MaxSteps:    sess.MaxSteps,
 	}
 }
 
@@ -473,11 +482,18 @@ func advanceToEdge(sess *Session, snap *publishedSnapshot, edge model.Edge, req 
 	if !ok {
 		return nil, fmt.Errorf("%w: target node %q not found", ErrSessionConflict, edge.To)
 	}
+	if nextNode.Kind == model.NodeJoin {
+		return advanceIntoJoin(sess, snap, edge, nextNode, req)
+	}
+	if sess.MaxSteps > 0 && sess.StepCount >= sess.MaxSteps {
+		return nil, fmt.Errorf("%w: reached max_steps=%d", ErrBudgetExceeded, sess.MaxSteps)
+	}
 	if req.Result != nil {
 		sess.NodeResults[req.From] = req.Result
 	}
 	sess.CompletedNodes = append(sess.CompletedNodes, req.From)
-	sess.CurrentNode = nextNode.ID
+	sess.removeActiveNode(req.From)
+	sess.addActiveNodes(nextNode.ID)
 	sess.Visited = append(sess.Visited, nextNode.ID)
 	sess.StepCount++
 	if nextNode.Mode != "" {
@@ -492,13 +508,14 @@ func advanceToEdge(sess *Session, snap *publishedSnapshot, edge model.Edge, req 
 		Timestamp: nowRFC3339(),
 	})
 	return &NextResult{
-		SessionID: sess.SessionID,
-		Revision:  sess.Revision + 1,
-		Status:    sess.Status,
-		Node:      &nextNode,
-		Resources: boundNodeResources(nextNode, snap.resources),
-		StepCount: sess.StepCount,
-		MaxSteps:  sess.MaxSteps,
+		SessionID:   sess.SessionID,
+		Revision:    sess.Revision + 1,
+		Status:      sess.Status,
+		Node:        &nextNode,
+		ActiveNodes: sess.activeFrontier(),
+		Resources:   boundNodeResources(nextNode, snap.resources),
+		StepCount:   sess.StepCount,
+		MaxSteps:    sess.MaxSteps,
 	}, nil
 }
 
@@ -629,6 +646,14 @@ func buildResumePayload(sess *Session, snap *publishedSnapshot) *ResumeResult {
 			res.Resources = boundNodeResources(n, snap.resources)
 		}
 	}
+	if frontier := sess.activeFrontier(); len(frontier) > 1 {
+		for _, id := range frontier {
+			if n, ok := findNode(snap.nodes, id); ok {
+				res.ActiveNodes = append(res.ActiveNodes, n)
+			}
+		}
+		res.Resources = boundNodesResources(res.ActiveNodes, snap.resources)
+	}
 	return res
 }
 
@@ -639,7 +664,7 @@ func applyResumeBudget(res *ResumeResult, maxBytes int) error {
 	res.Truncated = true
 	steps := []func(*ResumeResult){
 		func(r *ResumeResult) { r.NodeResults = map[string]any{} },
-		func(r *ResumeResult) { r.Resources = nil; r.Verifications = nil },
+		func(r *ResumeResult) { r.Resources = nil; r.Verifications = nil; r.ActiveNodes = nil },
 		shrinkResumeNodePayload,
 		func(r *ResumeResult) { r.CompletedNodes = nil; r.CurrentNode = nil },
 	}

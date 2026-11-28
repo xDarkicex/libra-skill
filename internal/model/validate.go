@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -318,7 +319,148 @@ func validateControlFlow(d *Draft, opts ValidateOptions, nodes map[string]Node, 
 	if entry != "" && !opts.AllowUnreachable {
 		checkReachability(entry, cfNodes, adj, issues)
 	}
+	validateForkJoinNodes(d.Nodes, d.Edges, issues)
 	return entry
+}
+
+func validateForkJoinNodes(nodes []Node, edges []Edge, issues *[]ValidationIssue) {
+	for _, n := range nodes {
+		if n.Kind == NodeFork {
+			validateForkNode(n.ID, edges, issues)
+		}
+		if n.Kind == NodeJoin {
+			validateJoinNode(n.ID, nodes, edges, issues)
+		}
+	}
+}
+
+func validateForkNode(nodeID string, edges []Edge, issues *[]ValidationIssue) {
+	nextTargets := map[string]bool{}
+	for _, e := range edges {
+		if e.From != nodeID {
+			continue
+		}
+		if e.Kind == EdgeBranch {
+			*issues = append(*issues, ValidationIssue{
+				Rule:     "node.fork_edges",
+				EntityID: nodeID,
+				Message:  "fork node must use next edges for parallel fan-out, not branch edges",
+			})
+		}
+		if e.Kind == EdgeNext {
+			nextTargets[e.To] = true
+		}
+	}
+	if len(nextTargets) < 2 {
+		*issues = append(*issues, ValidationIssue{
+			Rule:     "node.fork_fanout",
+			EntityID: nodeID,
+			Message:  fmt.Sprintf("fork node requires at least 2 distinct outgoing next edges, found %d", len(nextTargets)),
+		})
+	}
+}
+
+func validateJoinNode(nodeID string, nodes []Node, edges []Edge, issues *[]ValidationIssue) {
+	preds := joinIncomingPredecessors(nodeID, edges)
+	if len(preds) < 2 {
+		*issues = append(*issues, ValidationIssue{
+			Rule:     "node.join_fanin",
+			EntityID: nodeID,
+			Message:  fmt.Sprintf("join node requires at least 2 distinct incoming control-flow edges, found %d", len(preds)),
+		})
+		return
+	}
+	if !joinHasMatchingFork(nodeID, preds, nodes, edges) {
+		*issues = append(*issues, ValidationIssue{
+			Rule:     "node.join_fork_match",
+			EntityID: nodeID,
+			Message:  "join predecessors must be unconditionally reachable from distinct legs of a common fork node",
+		})
+	}
+}
+
+func joinIncomingPredecessors(joinID string, edges []Edge) []string {
+	seen := map[string]bool{}
+	for _, e := range edges {
+		if e.To == joinID && (e.Kind == EdgeNext || e.Kind == EdgeBranch) {
+			seen[e.From] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for id := range seen {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func joinHasMatchingFork(joinID string, preds []string, nodes []Node, edges []Edge) bool {
+	nextAdj := buildNextOnlyAdj(edges, joinID)
+	for _, n := range nodes {
+		if n.Kind != NodeFork {
+			continue
+		}
+		if forkCoversJoinPreds(n.ID, preds, nextAdj) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildNextOnlyAdj(edges []Edge, stopNode string) map[string][]string {
+	adj := map[string][]string{}
+	for _, e := range edges {
+		if e.Kind == EdgeNext && e.From != stopNode {
+			adj[e.From] = append(adj[e.From], e.To)
+		}
+	}
+	return adj
+}
+
+func forkCoversJoinPreds(forkID string, preds []string, nextAdj map[string][]string) bool {
+	legs := nextAdj[forkID]
+	if len(legs) < len(preds) {
+		return false
+	}
+	legReach := make([]map[string]bool, len(legs))
+	for i, leg := range legs {
+		legReach[i] = reachableNextNodes(leg, nextAdj)
+	}
+	usedLegs := make([]bool, len(legs))
+	return matchPredsToLegs(0, preds, legReach, usedLegs)
+}
+
+func reachableNextNodes(start string, nextAdj map[string][]string) map[string]bool {
+	visited := map[string]bool{start: true}
+	queue := []string{start}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, nxt := range nextAdj[cur] {
+			if !visited[nxt] {
+				visited[nxt] = true
+				queue = append(queue, nxt)
+			}
+		}
+	}
+	return visited
+}
+
+func matchPredsToLegs(idx int, preds []string, legReach []map[string]bool, usedLegs []bool) bool {
+	if idx == len(preds) {
+		return true
+	}
+	for i, reach := range legReach {
+		if usedLegs[i] || !reach[preds[idx]] {
+			continue
+		}
+		usedLegs[i] = true
+		if matchPredsToLegs(idx+1, preds, legReach, usedLegs) {
+			return true
+		}
+		usedLegs[i] = false
+	}
+	return false
 }
 
 func controlFlowNodeSet(nodes []Node) map[string]bool {

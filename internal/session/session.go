@@ -97,6 +97,8 @@ type Session struct {
 	ChildSessionIDs    []string                   `json:"child_session_ids"`
 	Revision           int64                      `json:"revision"`
 	CurrentNode        string                     `json:"current_node"`
+	ActiveNodes        []string                   `json:"active_nodes,omitempty"`
+	JoinArrivals       map[string][]string        `json:"join_arrivals,omitempty"`
 	Status             string                     `json:"status"`
 	Mode               model.ExecutionMode        `json:"mode"`
 	MaxSteps           int                        `json:"max_steps"`

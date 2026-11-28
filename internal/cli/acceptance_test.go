@@ -321,3 +321,42 @@ nodes:
 	}
 	return p
 }
+
+// TestP3ParallelForkJoinCLI verifies end-to-end parallel fan-out and join
+// scheduling through the CLI (node add --kind fork|join -> commit -> start -> next -> finish).
+func TestP3ParallelForkJoinCLI(t *testing.T) {
+	root := t.TempDir()
+	mustRunOK(t, "create", "par-cli", "--kind", "workflow", "--description", "Parallel CLI workflow", "--max-steps", "10", "--root", root, "--json")
+	for _, args := range [][]string{
+		{"node", "add", "par-cli", "--id", "fork1", "--kind", "fork", "--title", "Fork", "--root", root, "--json"},
+		{"node", "add", "par-cli", "--id", "left", "--kind", "step", "--title", "Left", "--instructions", "Check left", "--root", root, "--json"},
+		{"node", "add", "par-cli", "--id", "right", "--kind", "step", "--title", "Right", "--instructions", "Check right", "--root", root, "--json"},
+		{"node", "add", "par-cli", "--id", "join1", "--kind", "join", "--title", "Join", "--instructions", "Merge results", "--root", root, "--json"},
+		{"edge", "add", "par-cli", "--from", "fork1", "--to", "left", "--kind", "next", "--root", root, "--json"},
+		{"edge", "add", "par-cli", "--from", "fork1", "--to", "right", "--kind", "next", "--root", root, "--json"},
+		{"edge", "add", "par-cli", "--from", "left", "--to", "join1", "--kind", "next", "--root", root, "--json"},
+		{"edge", "add", "par-cli", "--from", "right", "--to", "join1", "--kind", "next", "--root", root, "--json"},
+		{"validate", "par-cli", "--root", root, "--json"},
+		{"commit", "par-cli", "--base", "0", "--version", "1.0.0", "--root", root, "--json"},
+	} {
+		mustRunOK(t, args...)
+	}
+
+	sid := decodeEnvelopeMap(t, mustRunOK(t, "start", "par-cli", "--root", root, "--json"))["session_id"].(string)
+	fanOut := mustRunOK(t, "next", "par-cli", "--session", sid, "--from", "fork1", "--root", root, "--json")
+	fanData := decodeEnvelopeMap(t, fanOut)["data"].(map[string]any)
+	if len(fanData["active_nodes"].([]any)) != 2 {
+		t.Fatalf("expected 2 active nodes after fork, got %+v", fanData)
+	}
+	waitOut := mustRunOK(t, "next", "par-cli", "--session", sid, "--from", "left", "--result", `{"ok":true}`, "--root", root, "--json")
+	if decodeEnvelopeMap(t, waitOut)["data"].(map[string]any)["waiting_for_join"] != "join1" {
+		t.Fatalf("expected waiting_for_join=join1, got %s", waitOut)
+	}
+	joinOut := mustRunOK(t, "next", "par-cli", "--session", sid, "--from", "right", "--result", `{"ok":true}`, "--root", root, "--json")
+	joinNode := decodeEnvelopeMap(t, joinOut)["data"].(map[string]any)["node"].(map[string]any)
+	if joinNode["id"] != "join1" {
+		t.Fatalf("expected join1 activated, got %+v", joinNode)
+	}
+	mustRunOK(t, "next", "par-cli", "--session", sid, "--from", "join1", "--result", `{"merged":true}`, "--root", root, "--json")
+	mustRunOK(t, "finish", "--session", sid, "--root", root, "--json")
+}

@@ -50,7 +50,7 @@ func TestPropertyKindValidity(t *testing.T) {
 		}
 		nodes := map[NodeKind]bool{
 			NodeStep: true, NodeKnowledge: true, NodeBranch: true,
-			NodeCheckpoint: true, NodeSubskill: true,
+			NodeCheckpoint: true, NodeSubskill: true, NodeFork: true, NodeJoin: true,
 		}
 		dependencies := map[DependencyKind]bool{
 			DepDependsOn: true, DepOptional: true, DepExtends: true,

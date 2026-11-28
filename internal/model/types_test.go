@@ -71,6 +71,8 @@ func TestNodeKindValid(t *testing.T) {
 		{kind: NodeBranch, want: true},
 		{kind: NodeCheckpoint, want: true},
 		{kind: NodeSubskill, want: true},
+		{kind: NodeFork, want: true},
+		{kind: NodeJoin, want: true},
 		{kind: NodeKind("terminal"), want: false},
 	}
 	for _, tc := range cases {

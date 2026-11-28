@@ -149,3 +149,97 @@ func hasRule(issues []ValidationIssue, rule string) bool {
 	}
 	return false
 }
+
+func TestValidateDraftForkAndJoin(t *testing.T) {
+	valid := &Draft{
+		Version:   DraftVersion,
+		EntryNode: "fanout",
+		Skill: Skill{
+			Name:        "parallel-skill",
+			Kind:        SkillWorkflow,
+			Description: "Parallel fan-out and join",
+			Mode:        ModeReadOnly,
+			MaxSteps:    10,
+		},
+		Nodes: []Node{
+			{ID: "fanout", Kind: NodeFork, Title: "Fork"},
+			{ID: "a", Kind: NodeStep, Title: "Branch A"},
+			{ID: "b", Kind: NodeStep, Title: "Branch B"},
+			{ID: "sync", Kind: NodeJoin, Title: "Join"},
+		},
+		Edges: []Edge{
+			{ID: "e1", From: "fanout", To: "a", Kind: EdgeNext},
+			{ID: "e2", From: "fanout", To: "b", Kind: EdgeNext},
+			{ID: "e3", From: "a", To: "sync", Kind: EdgeNext},
+			{ID: "e4", From: "b", To: "sync", Kind: EdgeNext},
+		},
+	}
+	if res := ValidateDraft(valid, ValidateOptions{ExpectedName: "parallel-skill"}); !res.Valid {
+		t.Fatalf("expected valid fork/join draft, got issues: %+v", res.Issues)
+	}
+
+	// Fork with only 1 outgoing next edge and join with only 1 incoming edge must fail.
+	bad := &Draft{
+		Version:   DraftVersion,
+		EntryNode: "fanout",
+		Skill: Skill{
+			Name:        "bad-parallel",
+			Kind:        SkillWorkflow,
+			Description: "Invalid fork/join",
+			Mode:        ModeReadOnly,
+			MaxSteps:    10,
+		},
+		Nodes: []Node{
+			{ID: "fanout", Kind: NodeFork, Title: "Fork"},
+			{ID: "sync", Kind: NodeJoin, Title: "Join"},
+		},
+		Edges: []Edge{
+			{ID: "e1", From: "fanout", To: "sync", Kind: EdgeNext},
+		},
+	}
+	res := ValidateDraft(bad, ValidateOptions{ExpectedName: "bad-parallel"})
+	if res.Valid {
+		t.Fatal("expected invalid fork/join draft to fail validation")
+	}
+}
+
+func TestValidateDraftRejectsMutuallyExclusiveJoin(t *testing.T) {
+	// Conditional branch splitting into a and b that converge on a join would
+	// deadlock because only one branch executes at runtime.
+	exclusive := &Draft{
+		Version:   DraftVersion,
+		EntryNode: "decide",
+		Skill: Skill{
+			Name:        "bad-branch-join",
+			Kind:        SkillWorkflow,
+			Description: "Mutually exclusive branch into join",
+			Mode:        ModeReadOnly,
+			MaxSteps:    10,
+		},
+		Nodes: []Node{
+			{ID: "decide", Kind: NodeBranch, Title: "Decide"},
+			{ID: "a", Kind: NodeStep, Title: "A"},
+			{ID: "b", Kind: NodeStep, Title: "B"},
+			{ID: "sync", Kind: NodeJoin, Title: "Join"},
+		},
+		Edges: []Edge{
+			{ID: "e1", From: "decide", To: "a", Kind: EdgeBranch, Label: "left"},
+			{ID: "e2", From: "decide", To: "b", Kind: EdgeBranch, Label: "right"},
+			{ID: "e3", From: "a", To: "sync", Kind: EdgeNext},
+			{ID: "e4", From: "b", To: "sync", Kind: EdgeNext},
+		},
+	}
+	res := ValidateDraft(exclusive, ValidateOptions{ExpectedName: "bad-branch-join"})
+	if res.Valid {
+		t.Fatal("expected mutually exclusive branch -> join to fail validation")
+	}
+	foundRule := false
+	for _, iss := range res.Issues {
+		if iss.Rule == "node.join_fork_match" {
+			foundRule = true
+		}
+	}
+	if !foundRule {
+		t.Fatalf("expected node.join_fork_match issue, got %+v", res.Issues)
+	}
+}
