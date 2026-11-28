@@ -1,0 +1,2 @@
+go test fuzz v1
+string("commit\x00my-skill\x00--base\x003")

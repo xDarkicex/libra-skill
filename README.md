@@ -8,7 +8,52 @@ Skills may be knowledge-only, workflow-only, or hybrid. Workflow sessions are de
 
 ## Status
 
-This repository currently contains the project specification in [`SPEC.md`](SPEC.md). The CLI implementation is planned and the command surface and acceptance criteria are described there.
+The implementation follows the phases in [`SPEC.md`](SPEC.md) §16.3.
+
+**Phase 1 — scaffold (done).** The module, the package layout, and the CLI entry points:
+
+- `cmd/libra-skill` is the process entry point; `internal/cli` builds the command tree.
+- The full command surface of §13.2 is registered, with each command's positional arguments and flags declared as data. Arguments and required flags are validated before the command runs, so a malformed invocation is a usage error (`2`) rather than a stub failure. Only `version` and `capabilities` answer for real; the rest report that they are not implemented yet, and exit `1`.
+- `internal/errs` holds the eight-code exit taxonomy and the libraVDB error mapping of §14.
+- `internal/output` holds the versioned JSON envelope of §13.1.
+- `internal/model` holds the domain types: skill kinds and states, execution modes, node kinds, the eight edge kinds, dependency kinds, and the `Node`, `Edge`, `Dependency`, `Resource` and `Collection` records whose field names match the collection schemas of §3.4.
+- `internal/registry` resolves the storage root and names the layout of §3.3.
+- `internal/store`, `internal/session`, `internal/runner` and `internal/agentdocs` are the packages the remaining phases fill in.
+
+Build and test:
+
+```sh
+make build
+make test
+```
+
+The sibling modules `libraVDB`, `lexer` and `apexJSON` are replaced with local working copies, as §16.1 requires; the tree builds against `../libraVDB`, `../lexer` and `../apexJSON/v2`.
+
+## Testing
+
+The suite has three layers beyond the ordinary unit tests.
+
+**Unit tests** cover each function's behaviour, including the failure and boundary cases.
+
+**Property-based tests** (`internal/*/property_test.go`) state the invariants that must hold for *every* input rather than for a list of examples. They use `testing/quick`, so they run as part of `make test`:
+
+- an error keeps its exit code however deeply it is wrapped, and a code outside the taxonomy reads as a plain failure;
+- a reply is always a well-formed envelope with the versioned key set, and the text rendering is never mistakable for one;
+- exactly the three control-flow edge kinds move a workflow cursor, and every kind is valid exactly when it is one of its defined values;
+- a skill's directory stays inside the skills directory for every name the store accepts;
+- no argument vector can make the CLI answer outside the exit taxonomy, print a failure on stdout, or return an envelope that does not name the command that failed.
+
+**Fuzz tests** (`internal/*/fuzz_test.go`) are native Go fuzz targets. `go test` replays their seed corpus — including the regression seeds under `testdata/fuzz/` — and `make fuzz` runs each target against the fuzzer's generated corpus:
+
+```sh
+make fuzz                    # every target, 30s each
+make fuzz FUZZTIME=5m        # longer
+make fuzz-cli                # one package
+```
+
+The targets drive the whole command tree with arbitrary argument vectors, the envelope writer with arbitrary payloads, and the domain kinds and the storage layout with arbitrary names.
+
+One property the fuzzer settled: JSON carries valid UTF-8 exactly and replaces bytes that are not valid UTF-8 with the replacement character, so an exact round trip is only promised for the strings a document may contain.
 
 ## Design
 
