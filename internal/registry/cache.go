@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 )
 
@@ -58,25 +59,21 @@ func (c *Cache) Load() (*Registry, error) {
 	return registry, nil
 }
 
-// Save writes the registry.
+// Save writes the registry under the lock.
 //
 // The write is atomic: the file is written to a temporary name in the same
 // directory, flushed, and renamed over the old one. A reader therefore sees
 // either the old registry or the new one, never half of either.
+//
+// Every write takes the lock, so a publisher and a reindex cannot overwrite
+// each other's work.
 func (c *Cache) Save(registry *Registry) error {
-	registry.Version = RegistryVersion
-	registry.UpdatedAt = nowStamp()
-	if registry.Skills == nil {
-		registry.Skills = map[string]Entry{}
-	}
-	encoded, err := marshalIndent(registry)
+	lock, err := Acquire(c.LockPath, LockTimeout)
 	if err != nil {
-		return fmt.Errorf("encode registry: %w", err)
+		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(c.Path), 0o755); err != nil {
-		return fmt.Errorf("create storage root: %w", err)
-	}
-	return writeFileAtomic(c.Path, encoded)
+	defer lock.Release()
+	return c.write(registry)
 }
 
 // Update reads the registry, changes it, and writes it back under the lock.
@@ -97,7 +94,74 @@ func (c *Cache) Update(change func(*Registry) error) error {
 	if err := change(registry); err != nil {
 		return err
 	}
-	return c.Save(registry)
+	return c.write(registry)
+}
+
+// UpdateIf reads the registry, checks that it is still the one the caller
+// read, changes it, and writes it back under the lock.
+//
+// The check is the compare-and-set of §5.2: a caller that built its change
+// from a snapshot refuses to write over a registry that has moved on since.
+// It is reported as a conflict rather than as a failure, because the caller
+// can simply read the registry again and try once more.
+func (c *Cache) UpdateIf(base *Registry, change func(*Registry) error) error {
+	lock, err := Acquire(c.LockPath, LockTimeout)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+
+	registry, err := c.Load()
+	if err != nil {
+		return err
+	}
+	if !sameSkills(registry, base) {
+		return ErrRegistryConflict
+	}
+	if err := change(registry); err != nil {
+		return err
+	}
+	return c.write(registry)
+}
+
+// write writes the registry file.
+//
+// The caller holds the lock.
+func (c *Cache) write(registry *Registry) error {
+	registry.Version = RegistryVersion
+	registry.UpdatedAt = nowStamp()
+	if registry.Skills == nil {
+		registry.Skills = map[string]Entry{}
+	}
+	encoded, err := marshalIndent(registry)
+	if err != nil {
+		return fmt.Errorf("encode registry: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(c.Path), 0o755); err != nil {
+		return fmt.Errorf("create storage root: %w", err)
+	}
+	return writeFileAtomic(c.Path, encoded)
+}
+
+// sameSkills reports whether two registries hold the same skills.
+//
+// The comparison is by content, not by timestamp: the registry is written
+// in whole seconds, and two writes in the same second are different
+// registries.
+func sameSkills(current *Registry, base *Registry) bool {
+	if current == nil || base == nil {
+		return current == base
+	}
+	if len(current.Skills) != len(base.Skills) {
+		return false
+	}
+	for name, entry := range base.Skills {
+		other, present := current.Skills[name]
+		if !present || !reflect.DeepEqual(entry, other) {
+			return false
+		}
+	}
+	return true
 }
 
 // writeFileAtomic writes bytes to path through a temporary file.

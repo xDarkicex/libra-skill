@@ -64,7 +64,7 @@ func (r Roots) Skills() ([]string, error) {
 	seen := map[string]bool{}
 	directories := make([]string, 0)
 	for _, root := range r.skillsRoots() {
-		found, err := skillDirs(root)
+		found, err := SkillDirs(root)
 		if err != nil {
 			return nil, err
 		}
@@ -95,8 +95,11 @@ func (r Roots) skillsRoots() []string {
 	return roots
 }
 
-// skillDirs lists the skill directories of one root.
-func skillDirs(root string) ([]string, error) {
+// SkillDirs lists the skill directories of one skills directory.
+//
+// The directories that are not skill directories — a file, a name that could
+// point elsewhere — are left out.
+func SkillDirs(root string) ([]string, error) {
 	entries, err := os.ReadDir(root)
 	if os.IsNotExist(err) {
 		return nil, nil

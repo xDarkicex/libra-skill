@@ -72,13 +72,28 @@ var ErrRegistryMissing = errors.New("registry is not initialized")
 // The lock is held by something that is not making progress.
 var ErrLockTimeout = errors.New("lock is held by another process")
 
+// ErrRegistryConflict is returned when the registry changed while a caller
+// was building its change.
+//
+// The caller read the registry, built a change from it, and found that
+// another command had written a newer one. It can read the registry again
+// and try once more.
+var ErrRegistryConflict = errors.New("the registry changed while it was being read")
+
 // Registry is the derived routing cache.
 //
 // It holds published skills only. A draft is never visible here.
+//
+// The global skills are in Skills. The skills of a project overlay are in
+// Projects, under the overlay's path: a project skill is only ever visible
+// in its own project, so indexing one project cannot leak it into another.
 type Registry struct {
 	Version   int              `json:"version"`
 	UpdatedAt string           `json:"updated_at"`
 	Skills    map[string]Entry `json:"skills"`
+	// Projects holds the skills of project overlays, keyed by the
+	// overlay's path.
+	Projects map[string]map[string]Entry `json:"projects,omitempty"`
 }
 
 // Entry is one skill's routing metadata.
@@ -129,13 +144,56 @@ func (r *Registry) Names() []string {
 	return names
 }
 
-// Entries returns the published skills, sorted by name.
+// Entries returns the published skills of the global root, sorted by name.
 func (r *Registry) Entries() []Entry {
 	entries := make([]Entry, 0, len(r.Skills))
 	for _, name := range r.Names() {
 		entries = append(entries, r.Skills[name])
 	}
 	return entries
+}
+
+// VisibleEntries returns the skills a caller may see.
+//
+// The project overlay shadows the global root: a skill of the same name in
+// the project is the one that is listed. A project that is not the
+// caller's own contributes nothing, so indexing one project never exposes
+// its skills to another.
+func (r *Registry) VisibleEntries(projectOverlay string) []Entry {
+	visible := r.Entries()
+	if projectOverlay == "" {
+		return visible
+	}
+	project, present := r.Projects[projectOverlay]
+	if !present {
+		return visible
+	}
+	shadowed := make(map[string]bool, len(project))
+	for name := range project {
+		shadowed[name] = true
+	}
+	merged := make([]Entry, 0, len(visible)+len(project))
+	for _, entry := range visible {
+		if shadowed[entry.Name] {
+			continue
+		}
+		merged = append(merged, entry)
+	}
+	for _, name := range entryNames(project) {
+		merged = append(merged, project[name])
+	}
+	sort.Slice(merged, func(i, j int) bool { return merged[i].Name < merged[j].Name })
+	return merged
+}
+
+// entryNames returns the names of a map of entries, sorted.
+func entryNames(entries map[string]Entry) []string {
+	names := make([]string, 0, len(entries))
+	for name := range entries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // ResolveRoot returns the storage root.

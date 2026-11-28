@@ -17,8 +17,8 @@ The implementation follows the phases in [`SPEC.md`](SPEC.md) §16.3.
 - `internal/errs` holds the eight-code exit taxonomy and the libraVDB error mapping of §14.
 - `internal/output` holds the versioned JSON envelope of §13.1.
 - `internal/model` holds the domain types: skill kinds and states, execution modes, node kinds, the eight edge kinds, dependency kinds, and the `Node`, `Edge`, `Dependency`, `Resource` and `Collection` records whose field names match the collection schemas of §3.4.
-- `internal/registry` resolves the storage root, holds `registry.json` under `flock(LOCK_EX)` with an atomic temp-file rename, and resolves the project overlay that shadows the global skills.
-- `internal/store` opens a skill's `.libravdb` with the collection schemas of §3.4 and reads the published package record back. The schema is the contract: a database written with a different one is refused rather than migrated.
+- `internal/registry` resolves the storage root and holds `registry.json` under `flock(LOCK_EX)` with an atomic temp-file rename. The cache holds the global skills, and a project overlay's skills in a section of their own, so indexing one project never exposes its skills to another. A write is a compare-and-set against the cache the caller read: a publisher that wrote in between is not overwritten.
+- `internal/store` opens a skill's `.libravdb` with the collection schemas of §3.4 and reads the published package record back. The schema is the contract: a database written with a different one — a different field, a missing graph, a missing index — is refused rather than migrated. A read never creates the database it reads.
 - `internal/agentdocs` writes the managed instruction block into `CLAUDE.md` and `AGENTS.md`.
 
 **Phase 1 (Registry + Host Docs) — done.** These commands answer for real:

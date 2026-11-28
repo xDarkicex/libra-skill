@@ -19,7 +19,13 @@ import (
 // It is how a test gets a skill that the routing cache can hold.
 func publishSkill(t *testing.T, root string, name string) {
 	t.Helper()
-	dir := filepath.Join(registry.SkillsDirPath(root), name)
+	publishSkillIn(t, registry.SkillsDirPath(root), name)
+}
+
+// publishSkillIn writes a published skill into a skills directory.
+func publishSkillIn(t *testing.T, skillsDir string, name string) {
+	t.Helper()
+	dir := filepath.Join(skillsDir, name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("create skill directory: %v", err)
 	}
@@ -382,5 +388,95 @@ func TestAgentdocsStatusReportsTheBlock(t *testing.T) {
 	state = files[0].(map[string]any)
 	if state["present"] != true || state["current"] != true {
 		t.Fatalf("state = %v, want a current block", state)
+	}
+}
+
+func TestProjectSkillsDoNotLeakIntoTheGlobalCache(t *testing.T) {
+	root := t.TempDir()
+	project := t.TempDir()
+	publishSkill(t, root, "global-skill")
+	publishSkillIn(t, registry.OverlaySkillsDir(project), "project-skill")
+
+	t.Chdir(project)
+	if code, _, stderr := run(t, "reindex", "--root", root); code != 0 {
+		t.Fatalf("reindex: exit code = %d (stderr: %s)", code, stderr)
+	}
+	code, stdout, stderr := run(t, "list", "--root", root, "--json")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	data := envelope(t, stdout)["data"].(map[string]any)
+	if data["count"] != float64(2) {
+		t.Fatalf("count = %v, want the global skill and the project's", data["count"])
+	}
+
+	// Outside the project, the project's skill is not offered.
+	elsewhere := t.TempDir()
+	t.Chdir(elsewhere)
+	code, stdout, stderr = run(t, "list", "--root", root, "--json")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	data = envelope(t, stdout)["data"].(map[string]any)
+	if data["count"] != float64(1) {
+		t.Fatalf("count = %v, want only the global skill", data["count"])
+	}
+	skills := data["skills"].([]any)
+	entry := skills[0].(map[string]any)
+	if entry["name"] != "global-skill" {
+		t.Fatalf("name = %v, want %q", entry["name"], "global-skill")
+	}
+}
+
+func TestAProjectSkillShadowsTheGlobalOne(t *testing.T) {
+	root := t.TempDir()
+	project := t.TempDir()
+	publishSkill(t, root, "shared")
+	publishSkillIn(t, registry.OverlaySkillsDir(project), "shared")
+
+	t.Chdir(project)
+	if code, _, stderr := run(t, "reindex", "--root", root); code != 0 {
+		t.Fatalf("reindex: exit code = %d (stderr: %s)", code, stderr)
+	}
+	code, stdout, stderr := run(t, "list", "--root", root, "--json")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	data := envelope(t, stdout)["data"].(map[string]any)
+	if data["count"] != float64(1) {
+		t.Fatalf("count = %v, want the shadowed skill once", data["count"])
+	}
+	skills := data["skills"].([]any)
+	entry := skills[0].(map[string]any)
+	if !strings.HasPrefix(entry["path"].(string), project) {
+		t.Fatalf("path = %v, want the project's copy", entry["path"])
+	}
+}
+
+func TestStatusIntegrityDoesNotCreateAMissingDatabase(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(registry.SkillsDirPath(root), "no-database")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create skill directory: %v", err)
+	}
+	cache := registry.NewCache(root)
+	err := cache.Update(func(loaded *registry.Registry) error {
+		loaded.Skills["no-database"] = registry.Entry{
+			Name:        "no-database",
+			Path:        dir,
+			ContentHash: "sha256:abc",
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("update registry: %v", err)
+	}
+
+	code, _, stderr := run(t, "status", "--root", root, "--integrity", "--json")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "no-database.libravdb")); !os.IsNotExist(err) {
+		t.Fatal("the integrity check created a database")
 	}
 }

@@ -50,7 +50,7 @@ func newListCmd(opts *options) *cobra.Command {
 			if err != nil {
 				return errs.New(errs.CodeConfig, "read registry: %v", err)
 			}
-			entries := filterEntries(loaded.Entries(), kind)
+			entries := filterEntries(loaded.VisibleEntries(opts.roots().Project), kind)
 			result := &ListResult{Count: len(entries), Skills: entries}
 			printer := opts.printer(cmd)
 			if err := printer.OK("list", output.Result{
@@ -79,7 +79,7 @@ func newIndexCmd(opts *options) *cobra.Command {
 			if err != nil {
 				return errs.New(errs.CodeConfig, "read registry: %v", err)
 			}
-			entries := loaded.Entries()
+			entries := loaded.VisibleEntries(opts.roots().Project)
 			result := &IndexResult{
 				Version:   loaded.Version,
 				UpdatedAt: loaded.UpdatedAt,

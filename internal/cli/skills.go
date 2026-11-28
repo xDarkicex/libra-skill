@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 
-	"github.com/xDarkicex/libra-skill/internal/errs"
 	"github.com/xDarkicex/libra-skill/internal/model"
 	"github.com/xDarkicex/libra-skill/internal/registry"
 	"github.com/xDarkicex/libra-skill/internal/store"
@@ -32,7 +30,7 @@ func (o *options) roots() registry.Roots {
 // The database is opened, read, and closed before the caller opens the next
 // one: a process holds at most one skill database at a time (§3.6).
 func skillEntry(ctx context.Context, dir string, name string) (registry.Entry, error) {
-	store, err := store.Open(ctx, dir, name)
+	store, err := store.OpenExisting(ctx, dir, name)
 	if err != nil {
 		return registry.Entry{}, err
 	}
@@ -80,14 +78,36 @@ func entryFor(dir string, skill model.Skill, dependencies []model.Dependency) re
 
 // rebuildRegistry reads every skill database and rebuilds the cache.
 //
+// The global root's skills go in the global section; the project overlay's
+// skills go in that project's own section, so a project skill is only ever
+// visible in its project.
+//
 // A skill directory without a database, or with a database that holds no
 // published revision, is a draft: it is not in the cache.
 func rebuildRegistry(ctx context.Context, roots registry.Roots) (*registry.Registry, error) {
-	directories, err := roots.Skills()
+	rebuilt := registry.New()
+	global, err := readSkills(ctx, registry.SkillsDirPath(roots.Global))
 	if err != nil {
 		return nil, err
 	}
-	rebuilt := registry.New()
+	rebuilt.Skills = global
+	if roots.Project != "" {
+		project, err := readSkills(ctx, roots.Project)
+		if err != nil {
+			return nil, err
+		}
+		rebuilt.Projects = map[string]map[string]registry.Entry{roots.Project: project}
+	}
+	return rebuilt, nil
+}
+
+// readSkills reads the published skills of one skills directory.
+func readSkills(ctx context.Context, skillsDir string) (map[string]registry.Entry, error) {
+	directories, err := registry.SkillDirs(skillsDir)
+	if err != nil {
+		return nil, err
+	}
+	entries := map[string]registry.Entry{}
 	for _, dir := range directories {
 		name := filepath.Base(dir)
 		if !hasDatabase(dir, name) {
@@ -100,9 +120,9 @@ func rebuildRegistry(ctx context.Context, roots registry.Roots) (*registry.Regis
 		if err != nil {
 			return nil, fmt.Errorf("read skill %s: %w", name, err)
 		}
-		rebuilt.Skills[name] = entry
+		entries[name] = entry
 	}
-	return rebuilt, nil
+	return entries, nil
 }
 
 // hasDatabase reports whether a skill directory holds a database.
@@ -125,19 +145,4 @@ func filterEntries(entries []registry.Entry, kind string) []registry.Entry {
 		}
 	}
 	return filtered
-}
-
-// sortedNames returns the names of a map, sorted.
-func sortedNames[V any](values map[string]V) []string {
-	names := make([]string, 0, len(values))
-	for name := range values {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
-// notFound builds the notfound error of a missing skill.
-func notFound(kind string, name string) error {
-	return errs.NotFound("no such %s: %s", kind, name)
 }

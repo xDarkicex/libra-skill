@@ -170,3 +170,63 @@ func TestFileNamesTheHostFile(t *testing.T) {
 		t.Fatalf("name = %q, want %q", name, CodexFile)
 	}
 }
+
+func TestSyncRefusesAMalformedBlock(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ClaudeFile)
+	original := "# My project\n\n" + BeginMarker + "\nhost text that is not a block\n"
+	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	if _, err := Sync(dir, []string{TargetClaude}); err == nil {
+		t.Fatal("a file with unmatched fences was accepted")
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(content) != original {
+		t.Fatalf("content = %q, want the file left alone", content)
+	}
+}
+
+func TestSyncDoesNotPairFencesAcrossHostText(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ClaudeFile)
+	// A begin marker, the host's text, and a complete block: the fences do
+	// not pair, and the host's text must survive.
+	original := BeginMarker + "\nhost text\n" + BeginMarker + "\nblock\n" + EndMarker + "\n"
+	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	if _, err := Sync(dir, []string{TargetClaude}); err == nil {
+		t.Fatal("a file with unmatched fences was accepted")
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if !strings.Contains(string(content), "host text") {
+		t.Fatalf("content = %q, want the host's text left alone", content)
+	}
+}
+
+func TestStatusReportsAMalformedBlock(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ClaudeFile)
+	if err := os.WriteFile(path, []byte(BeginMarker+"\nhost text\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	states, err := Status(dir, []string{TargetClaude})
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if !states[0].Malformed {
+		t.Fatalf("state = %+v, want a malformed block", states[0])
+	}
+	if states[0].Present {
+		t.Fatalf("state = %+v, want no block", states[0])
+	}
+}

@@ -12,6 +12,7 @@
 package agentdocs
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -159,7 +160,16 @@ type State struct {
 	Present bool `json:"present"`
 	// Current says whether the block is the one this build writes.
 	Current bool `json:"current"`
+	// Malformed says whether the file's fences do not pair.
+	Malformed bool `json:"malformed"`
 }
+
+// ErrMalformedBlock is returned when an instruction file's fences do not
+// pair.
+//
+// The block cannot be found in such a file, and the text between two
+// unmatched fences is the host's own: it is not touched.
+var ErrMalformedBlock = errors.New("the managed block's fences do not pair")
 
 // Sync writes the managed block into the instruction files of the hosts.
 //
@@ -210,8 +220,9 @@ func Status(dir string, targets []string) ([]State, error) {
 			return nil, fmt.Errorf("read %s: %w", path, err)
 		}
 		state.Exists = true
-		block, present := extract(string(content))
+		block, present, malformed := extract(string(content))
 		state.Present = present
+		state.Malformed = malformed
 		state.Current = present && block == strings.TrimSuffix(Block(), "\n")
 		states = append(states, state)
 	}
@@ -228,7 +239,10 @@ func syncFile(path string, block string) (Action, error) {
 		}
 		exists = false
 	}
-	updated, action := replace(string(content), block)
+	updated, action, err := replace(string(content), block)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
+	}
 	if action == ActionUnchanged {
 		return action, nil
 	}
@@ -248,32 +262,48 @@ func syncFile(path string, block string) (Action, error) {
 //
 // A file that already holds the block has it replaced; a file that does not
 // has it appended. The rest of the file is untouched.
-func replace(content string, block string) (string, Action) {
+//
+// A file whose fences are malformed is refused: the block cannot be found
+// in it, and appending to a file whose fences do not pair would leave the
+// host's own text inside a block the next sync would replace.
+func replace(content string, block string) (string, Action, error) {
 	trimmed := strings.TrimSuffix(block, "\n")
-	existing, present := extract(content)
+	existing, present, malformed := extract(content)
+	if malformed {
+		return "", "", ErrMalformedBlock
+	}
 	if present {
 		if existing == trimmed {
-			return content, ActionUnchanged
+			return content, ActionUnchanged, nil
 		}
-		return strings.Replace(content, existing, trimmed, 1), ActionUpdated
+		return strings.Replace(content, existing, trimmed, 1), ActionUpdated, nil
 	}
 	if strings.TrimSpace(content) == "" {
-		return block, ActionCreated
+		return block, ActionCreated, nil
 	}
-	return strings.TrimRight(content, "\n") + "\n\n" + block, ActionUpdated
+	return strings.TrimRight(content, "\n") + "\n\n" + block, ActionUpdated, nil
 }
 
-// extract returns the managed block of a file, and whether it has one.
+// extract returns the managed block of a file, whether it has one, and
+// whether its fences are malformed.
 //
-// The block is the text between the fences, fences included.
-func extract(content string) (string, bool) {
+// The fences have to pair. A begin marker with no end marker after it, an
+// end marker with no begin marker before it, or a second begin marker
+// before the end: none of them is a block, and none of them may be treated
+// as one, because the text between two unmatched fences is the host's own.
+func extract(content string) (string, bool, bool) {
 	start := strings.Index(content, BeginMarker)
 	if start < 0 {
-		return "", false
+		// An end marker with no begin marker is a broken fence.
+		return "", false, strings.Contains(content, EndMarker)
 	}
-	end := strings.Index(content[start:], EndMarker)
+	rest := content[start+len(BeginMarker):]
+	end := strings.Index(rest, EndMarker)
 	if end < 0 {
-		return "", false
+		return "", false, true
 	}
-	return content[start : start+end+len(EndMarker)], true
+	if strings.Contains(rest[:end], BeginMarker) {
+		return "", false, true
+	}
+	return content[start : start+len(BeginMarker)+end+len(EndMarker)], true, false
 }

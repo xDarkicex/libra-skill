@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/xDarkicex/libravdb/libravdb"
 
 	"github.com/xDarkicex/libra-skill/internal/model"
 )
@@ -188,4 +191,89 @@ func assertContracts(t *testing.T, read *model.Skill, want model.Skill) {
 	if len(read.CleanupPolicy) != 1 || read.CleanupPolicy[0].Type != model.CleanupRemoveSessionScratch {
 		t.Fatalf("cleanup policy = %v, want %v", read.CleanupPolicy, want.CleanupPolicy)
 	}
+}
+
+func TestStoreRefusesACollectionWithoutItsGraph(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	writeRawDatabase(t, ctx, dir, "db-migration-auditor", false, true)
+
+	_, err := Open(ctx, dir, "db-migration-auditor")
+	if !errors.Is(err, ErrSchemaMismatch) {
+		t.Fatalf("open = %v, want %v", err, ErrSchemaMismatch)
+	}
+}
+
+func TestStoreRefusesACollectionWithoutItsIndexes(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	writeRawDatabase(t, ctx, dir, "db-migration-auditor", true, false)
+
+	_, err := Open(ctx, dir, "db-migration-auditor")
+	if !errors.Is(err, ErrSchemaMismatch) {
+		t.Fatalf("open = %v, want %v", err, ErrSchemaMismatch)
+	}
+}
+
+func TestOpenExistingRefusesAMissingDatabase(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if _, err := OpenExisting(ctx, dir, "db-migration-auditor"); !errors.Is(err, ErrDatabaseMissing) {
+		t.Fatalf("open = %v, want %v", err, ErrDatabaseMissing)
+	}
+	if _, err := os.Stat(filepath.Join(dir, DatabaseFile("db-migration-auditor"))); !os.IsNotExist(err) {
+		t.Fatal("the failed open created a database")
+	}
+}
+
+// writeRawDatabase writes a skill database directly, so that a test can
+// give it a configuration this build would not write.
+//
+// The collections carry the schemas of §3.4; what the test changes is the
+// graph and the indexes.
+func writeRawDatabase(t *testing.T, ctx context.Context, dir string, name string, withGraph bool, withIndexes bool) {
+	t.Helper()
+	db, err := libravdb.Open(libravdb.WithStoragePath(filepath.Join(dir, DatabaseFile(name))))
+	if err != nil {
+		t.Fatalf("open raw database: %v", err)
+	}
+	defer db.Close()
+
+	schemas := map[string]libravdb.MetadataSchema{
+		CollectionSkill:          SkillSchema,
+		CollectionNodes:          NodesSchema,
+		CollectionResources:      ResourcesSchema,
+		CollectionResourceChunks: ResourceChunksSchema,
+		CollectionDependencies:   DependenciesSchema,
+		CollectionPublications:   PublicationsSchema,
+		CollectionTags:           TagsSchema,
+	}
+	for collection, schema := range schemas {
+		options := rawOptions(t, collection, schema, withGraph, withIndexes)
+		if _, err := db.CreateCollection(ctx, collection, options...); err != nil {
+			t.Fatalf("create collection %s: %v", collection, err)
+		}
+	}
+}
+
+// rawOptions returns the options of one raw collection.
+func rawOptions(t *testing.T, collection string, schema libravdb.MetadataSchema, withGraph bool, withIndexes bool) []libravdb.CollectionOption {
+	t.Helper()
+	options := []libravdb.CollectionOption{libravdb.WithMetadataOnly(), libravdb.WithMetadataSchema(schema)}
+	if withGraph && collection == CollectionNodes {
+		graph, err := libravdb.NewGraph(libravdb.GraphConfig{})
+		if err != nil {
+			t.Fatalf("create graph: %v", err)
+		}
+		options = append(options, libravdb.WithGraph(graph))
+	}
+	if withIndexes {
+		switch collection {
+		case CollectionResources:
+			options = append(options, libravdb.WithIndexedFields("kind", "name"))
+		case CollectionResourceChunks:
+			options = append(options, libravdb.WithIndexedFields("resource_id"))
+		}
+	}
+	return options
 }

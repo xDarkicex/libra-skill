@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/xDarkicex/libravdb/libravdb"
@@ -44,6 +45,9 @@ const (
 	// CollectionTags holds the immutable SemVer tag pointers.
 	CollectionTags = "tags"
 )
+
+// ErrDatabaseMissing is returned when a skill's database is not there.
+var ErrDatabaseMissing = errors.New("the skill has no database")
 
 // ErrSchemaMismatch is returned when a database was written with a
 // different collection schema.
@@ -84,6 +88,23 @@ func Open(ctx context.Context, dir string, name string) (*Store, error) {
 		return nil, err
 	}
 	return &Store{db: db, dir: dir, name: name}, nil
+}
+
+// OpenExisting opens the database of a skill that is already there.
+//
+// A read that creates what it reads is a read that lies: a caller asking
+// what is published would be handed a fresh, empty database and told that
+// the skill has no published revision. A caller that means to create a
+// database asks Open for one.
+func OpenExisting(ctx context.Context, dir string, name string) (*Store, error) {
+	path := filepath.Join(dir, DatabaseFile(name))
+	if _, err := os.Stat(path); err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("%w: %s", ErrDatabaseMissing, path)
+		}
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	return Open(ctx, dir, name)
 }
 
 // Close closes the database.
@@ -153,9 +174,9 @@ func collectionDeclarations() ([]collectionDecl, error) {
 	}
 	return []collectionDecl{
 		{name: CollectionSkill, schema: SkillSchema},
-		{name: CollectionNodes, schema: NodesSchema, options: []libravdb.CollectionOption{libravdb.WithGraph(graph)}},
-		{name: CollectionResources, schema: ResourcesSchema, options: []libravdb.CollectionOption{libravdb.WithIndexedFields("kind", "name")}},
-		{name: CollectionResourceChunks, schema: ResourceChunksSchema, options: []libravdb.CollectionOption{libravdb.WithIndexedFields("resource_id")}},
+		{name: CollectionNodes, schema: NodesSchema, graph: true, options: []libravdb.CollectionOption{libravdb.WithGraph(graph)}},
+		{name: CollectionResources, schema: ResourcesSchema, indexed: []string{"kind", "name"}, options: []libravdb.CollectionOption{libravdb.WithIndexedFields("kind", "name")}},
+		{name: CollectionResourceChunks, schema: ResourceChunksSchema, indexed: []string{"resource_id"}, options: []libravdb.CollectionOption{libravdb.WithIndexedFields("resource_id")}},
 		{name: CollectionDependencies, schema: DependenciesSchema},
 		{name: CollectionPublications, schema: PublicationsSchema},
 		{name: CollectionTags, schema: TagsSchema},
@@ -179,19 +200,27 @@ func declareCollection(ctx context.Context, db *libravdb.Database, declaration c
 	if err != nil {
 		return fmt.Errorf("open collection %s: %w", declaration.name, err)
 	}
-	return verifySchema(declaration.name, collection.Config().MetadataSchema, declaration.schema)
+	return verifyCollection(declaration, collection)
 }
 
-// verifySchema checks that a collection's stored schema is this build's.
+// verifyCollection checks that an existing collection is the one this build
+// expects.
 //
-// The stored schema is authoritative: a database written by another build is
-// refused, because reading it with the wrong schema would silently mean
-// something else.
-func verifySchema(name string, stored libravdb.MetadataSchema, want libravdb.MetadataSchema) error {
-	if schemasEqual(stored, want) {
-		return nil
+// The stored collection is authoritative: a database written by another
+// build is refused, because reading it with the wrong schema, without its
+// graph, or without its indexes would silently mean something else.
+func verifyCollection(declaration collectionDecl, collection *libravdb.Collection) error {
+	config := collection.Config()
+	if !schemasEqual(config.MetadataSchema, declaration.schema) {
+		return fmt.Errorf("%w: collection %q was written with a different schema", ErrSchemaMismatch, declaration.name)
 	}
-	return fmt.Errorf("%w: collection %q was written with a different schema", ErrSchemaMismatch, name)
+	if !indexedFieldsEqual(config.IndexedFields, declaration.indexed) {
+		return fmt.Errorf("%w: collection %q was written with different indexes", ErrSchemaMismatch, declaration.name)
+	}
+	if declaration.graph && collection.GetGraph() == nil {
+		return fmt.Errorf("%w: collection %q was written without its graph", ErrSchemaMismatch, declaration.name)
+	}
+	return nil
 }
 
 // schemasEqual reports whether two metadata schemas hold the same fields.
@@ -207,9 +236,30 @@ func schemasEqual(stored libravdb.MetadataSchema, want libravdb.MetadataSchema) 
 	return true
 }
 
+// indexedFieldsEqual reports whether a collection indexes the same fields.
+//
+// The order does not matter: the fields are a set.
+func indexedFieldsEqual(stored []string, want []string) bool {
+	if len(stored) != len(want) {
+		return false
+	}
+	indexed := make(map[string]bool, len(stored))
+	for _, field := range stored {
+		indexed[field] = true
+	}
+	for _, field := range want {
+		if !indexed[field] {
+			return false
+		}
+	}
+	return true
+}
+
 // collectionDecl is one collection of a skill database.
 type collectionDecl struct {
 	name    string
 	schema  libravdb.MetadataSchema
+	indexed []string
+	graph   bool
 	options []libravdb.CollectionOption
 }

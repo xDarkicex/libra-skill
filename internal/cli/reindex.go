@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -55,9 +56,13 @@ func newReindexCmd(opts *options) *cobra.Command {
 }
 
 // reindex rebuilds the cache from the skill databases and writes it.
+//
+// The rebuild happens outside the lock and the write happens inside it, with
+// a compare-and-set against the cache the rebuild was built from: a
+// publisher that wrote the cache in between is not overwritten.
 func reindex(ctx context.Context, opts *options) (*ReindexResult, error) {
 	cache := registry.NewCache(opts.paths.root)
-	previous, err := cache.Load()
+	base, err := cache.Load()
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "read registry: %v", err)
 	}
@@ -65,13 +70,28 @@ func reindex(ctx context.Context, opts *options) (*ReindexResult, error) {
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "rebuild registry: %v", err)
 	}
-	if err := cache.Save(rebuilt); err != nil {
+	err = cache.UpdateIf(base, func(current *registry.Registry) error {
+		current.Skills = rebuilt.Skills
+		if len(rebuilt.Projects) > 0 {
+			if current.Projects == nil {
+				current.Projects = map[string]map[string]registry.Entry{}
+			}
+			for path, entries := range rebuilt.Projects {
+				current.Projects[path] = entries
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, registry.ErrRegistryConflict) {
+		return nil, errs.Conflict("the registry changed while it was being rebuilt; run reindex again")
+	}
+	if err != nil {
 		return nil, errs.New(errs.CodeFailed, "write registry: %v", err)
 	}
 	result := &ReindexResult{
 		Count:   len(rebuilt.Skills),
 		Skills:  rebuilt.Names(),
-		Dropped: droppedSkills(previous, rebuilt),
+		Dropped: droppedSkills(base, rebuilt),
 	}
 	return result, nil
 }
@@ -177,24 +197,26 @@ func status(ctx context.Context, opts *options, integrity bool) (*StatusResult, 
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "read registry: %v", err)
 	}
-	directories, err := opts.roots().Skills()
+	roots := opts.roots()
+	directories, err := roots.Skills()
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "list skills: %v", err)
 	}
+	visible := loaded.VisibleEntries(roots.Project)
 	result := &StatusResult{
 		Root:             opts.paths.root,
 		RegistryPath:     cache.Path,
 		RegistryPresent:  fileExists(cache.Path),
-		Registered:       len(loaded.Skills),
+		Registered:       len(visible),
 		OnDisk:           len(directories),
 		MissingDirs:      make([]string, 0),
 		UnregisteredDirs: make([]string, 0),
 		PendingJournals:  make([]string, 0),
 	}
 	onDisk := indexDirectories(directories)
-	reportDrift(result, loaded, onDisk, directories)
+	reportDrift(result, visible, onDisk, directories)
 	if integrity {
-		checks, err := verifyIntegrity(ctx, loaded, onDisk)
+		checks, err := verifyIntegrity(ctx, visible, onDisk)
 		if err != nil {
 			return nil, err
 		}
@@ -217,29 +239,33 @@ func indexDirectories(directories []string) map[string]string {
 // A skill the cache holds but the disk does not is a missing directory; a
 // directory the cache does not hold is an unregistered one; a skill with a
 // publication journal has an unfinished publication.
-func reportDrift(result *StatusResult, loaded *registry.Registry, onDisk map[string]string, directories []string) {
+func reportDrift(result *StatusResult, visible []registry.Entry, onDisk map[string]string, directories []string) {
+	cached := map[string]bool{}
+	for _, entry := range visible {
+		cached[entry.Name] = true
+	}
 	for _, dir := range directories {
 		name := filepath.Base(dir)
-		if _, cached := loaded.Skills[name]; !cached {
+		if !cached[name] {
 			result.UnregisteredDirs = append(result.UnregisteredDirs, name)
 		}
 		if fileExists(filepath.Join(dir, "publish.journal.json")) {
 			result.PendingJournals = append(result.PendingJournals, name)
 		}
 	}
-	for _, name := range loaded.Names() {
-		if _, present := onDisk[name]; !present {
-			result.MissingDirs = append(result.MissingDirs, name)
+	for _, entry := range visible {
+		if _, present := onDisk[entry.Name]; !present {
+			result.MissingDirs = append(result.MissingDirs, entry.Name)
 		}
 	}
 }
 
 // verifyIntegrity compares the cached content hashes with the published
 // ones.
-func verifyIntegrity(ctx context.Context, loaded *registry.Registry, onDisk map[string]string) ([]IntegrityEntry, error) {
+func verifyIntegrity(ctx context.Context, visible []registry.Entry, onDisk map[string]string) ([]IntegrityEntry, error) {
 	checks := make([]IntegrityEntry, 0)
-	for _, name := range loaded.Names() {
-		entry := loaded.Skills[name]
+	for _, entry := range visible {
+		name := entry.Name
 		dir, present := onDisk[name]
 		if !present {
 			continue
@@ -259,14 +285,23 @@ func verifyIntegrity(ctx context.Context, loaded *registry.Registry, onDisk map[
 }
 
 // publishedHash reads the content hash of a published skill.
+//
+// A skill whose database is not there has no published hash: the check says
+// so rather than creating a database to find out.
 func publishedHash(ctx context.Context, dir string, name string) (string, error) {
-	opened, err := store.Open(ctx, dir, name)
+	opened, err := store.OpenExisting(ctx, dir, name)
 	if err != nil {
+		if errors.Is(err, store.ErrDatabaseMissing) {
+			return "", nil
+		}
 		return "", err
 	}
 	defer opened.Close()
 	skill, err := opened.PublishedSkill(ctx)
 	if err != nil {
+		if errors.Is(err, store.ErrSkillNotPublished) {
+			return "", nil
+		}
 		return "", err
 	}
 	return skill.ContentHash, nil
