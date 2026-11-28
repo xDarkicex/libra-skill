@@ -288,22 +288,22 @@ func TestMissingRequiredFlagIsAUsageError(t *testing.T) {
 }
 
 func TestSuppliedRequiredFlagReachesTheCommand(t *testing.T) {
-	code, _, stderr := run(t, "shim", "--skill", "my-skill", "--out", "/tmp/out")
-	if code != 1 {
-		t.Fatalf("exit code = %d, want 1", code)
+	code, _, stderr := run(t, "shim", "--skill", "my-skill", "--out", t.TempDir(), "--root", t.TempDir())
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3 (notfound) (stderr: %s)", code, stderr)
 	}
-	if !strings.Contains(stderr, "not implemented") {
-		t.Fatalf("stderr = %q, want the not-implemented failure", stderr)
+	if !strings.Contains(stderr, "notfound") {
+		t.Fatalf("stderr = %q, want notfound from implemented shim handler", stderr)
 	}
 }
 
-func TestUnimplementedCommandFails(t *testing.T) {
-	code, _, stderr := run(t, "match")
-	if code != 1 {
-		t.Fatalf("exit code = %d, want 1", code)
+func TestMatchReturnsZeroMatchesWithExitOK(t *testing.T) {
+	code, stdout, stderr := run(t, "match", "--root", t.TempDir(), "--json")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
 	}
-	if !strings.Contains(stderr, "not implemented") {
-		t.Fatalf("stderr = %q, want the not-implemented failure", stderr)
+	if !strings.Contains(stdout, `"count": 0`) {
+		t.Fatalf("stdout = %q, want empty match result", stdout)
 	}
 }
 

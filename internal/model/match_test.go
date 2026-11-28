@@ -1,0 +1,123 @@
+package model
+
+import (
+	"testing"
+)
+
+func sampleCandidates() []MatchCandidate {
+	return []MatchCandidate{
+		{
+			SkillID: "s1", Name: "db-migration-auditor", Kind: string(SkillHybrid),
+			Description: "Audit postgres SQL migrations for lock contention and unsafe DDL",
+			Version:     "1.0.0",
+			Triggers: TriggerSpec{
+				Glob:  []string{"migrations/**/*.sql", "*.sql"},
+				Regex: []string{`(?i)alter\s+table`},
+			},
+		},
+		{
+			SkillID: "s2", Name: "go-test-guide", Kind: string(SkillKnowledge),
+			Description: "Go unit testing patterns and table-driven benchmarks",
+			Version:     "1.0.0",
+			Triggers: TriggerSpec{
+				Glob: []string{"**/*_test.go"},
+			},
+		},
+		{
+			SkillID: "s3", Name: "always-policy", Kind: string(SkillKnowledge),
+			Description: "Global coding standards and security checklist",
+			Version:     "1.0.0",
+			Triggers:    TriggerSpec{Always: true},
+		},
+		{
+			SkillID: "s4", Name: "strict-sql-gate", Kind: string(SkillHybrid),
+			Description: "Exclusive production schema migration gatekeeper",
+			Version:     "1.0.0",
+			Triggers: TriggerSpec{
+				Glob:      []string{"prod/migrations/*.sql"},
+				Exclusive: true,
+			},
+		},
+	}
+}
+
+func hasMatch(results []MatchHit, name, reason string, requirePositiveScore bool) bool {
+	for _, r := range results {
+		if r.Name == name && r.Reason == reason && (!requirePositiveScore || r.Score > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestMatchSkillsIntentOnly(t *testing.T) {
+	results := MatchSkills(sampleCandidates(), MatchQuery{
+		Intent: "audit my postgres migration for lock contention",
+		Limit:  5,
+	})
+	if len(results) < 2 {
+		t.Fatalf("got %d results, want at least 2 (always + lexical): %+v", len(results), results)
+	}
+	if !hasMatch(results, "db-migration-auditor", "lexical", true) || !hasMatch(results, "always-policy", "always", false) {
+		t.Fatalf("expected db-migration-auditor (lexical) and always-policy (always), got %+v", results)
+	}
+}
+
+func TestMatchSkillsFileGlobAndRegexAndExclusive(t *testing.T) {
+	// Regular migration path matches db-migration-auditor via glob.
+	res := MatchSkills(sampleCandidates(), MatchQuery{
+		File:  "migrations/2026/001_add_index.sql",
+		Kind:  string(SkillHybrid),
+		Limit: 5,
+	})
+	if len(res) != 1 || res[0].Name != "db-migration-auditor" || res[0].Reason != "glob" {
+		t.Fatalf("glob match = %+v, want db-migration-auditor (glob)", res)
+	}
+
+	// prod/migrations/001.sql matches both strict-sql-gate (exclusive) and
+	// db-migration-auditor (non-exclusive, same kind); exclusive suppresses non-exclusive.
+	excl := MatchSkills(sampleCandidates(), MatchQuery{
+		File:  "prod/migrations/001.sql",
+		Limit: 5,
+	})
+	for _, r := range excl {
+		if r.Name == "db-migration-auditor" {
+			t.Fatalf("non-exclusive hybrid skill should be suppressed by exclusive hybrid match: %+v", excl)
+		}
+	}
+	if len(excl) == 0 || excl[0].Name != "strict-sql-gate" {
+		t.Fatalf("expected strict-sql-gate first, got %+v", excl)
+	}
+}
+
+func TestMatchSkillsCombinedBackfillAndZeroMatch(t *testing.T) {
+	// Combined file + intent: file hits first, lexical backfills remaining slots.
+	res := MatchSkills(sampleCandidates(), MatchQuery{
+		File:   "pkg/foo_test.go",
+		Intent: "postgres migration lock",
+		Limit:  5,
+	})
+	if len(res) < 2 {
+		t.Fatalf("expected file match + lexical backfill, got %+v", res)
+	}
+	if res[0].Name != "go-test-guide" && res[1].Name != "go-test-guide" {
+		t.Fatalf("expected go-test-guide among top matches, got %+v", res)
+	}
+
+	// Zero-match case (workflow kind has no candidates).
+	empty := MatchSkills(sampleCandidates(), MatchQuery{
+		Intent: "quantum flux capacitor",
+		Kind:   string(SkillWorkflow),
+		Limit:  5,
+	})
+	if len(empty) != 0 {
+		t.Fatalf("expected 0 matches, got %+v", empty)
+	}
+}
+
+func TestMatchSkillsNeitherFileNorIntentReturnsAlwaysOnly(t *testing.T) {
+	res := MatchSkills(sampleCandidates(), MatchQuery{Limit: 10})
+	if len(res) != 1 || res[0].Name != "always-policy" || res[0].Reason != "always" {
+		t.Fatalf("got %+v, want only always-policy", res)
+	}
+}
