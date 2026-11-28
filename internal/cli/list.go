@@ -45,7 +45,7 @@ func newListCmd(opts *options) *cobra.Command {
 			if err != nil {
 				return errs.New(errs.CodeUsage, "read --kind: %v", err)
 			}
-			cache := registry.NewCache(opts.paths.root)
+			cache := opts.cache()
 			loaded, err := cache.Load()
 			if err != nil {
 				return errs.New(errs.CodeConfig, "read registry: %v", err)
@@ -74,7 +74,7 @@ func newIndexCmd(opts *options) *cobra.Command {
 		Short: "Print the routing index of published skills",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cache := registry.NewCache(opts.paths.root)
+			cache := opts.cache()
 			loaded, err := cache.Load()
 			if err != nil {
 				return errs.New(errs.CodeConfig, "read registry: %v", err)

@@ -112,3 +112,32 @@ func TestVisibleEntriesLetsTheProjectShadowTheGlobalRoot(t *testing.T) {
 		t.Fatalf("visible = %v, want the global copy", elsewhere)
 	}
 }
+
+func TestUpdateIfDetectsConcurrentProjectOverlayChange(t *testing.T) {
+	root := t.TempDir()
+	cache := NewCache(root)
+
+	base, err := cache.Load()
+	if err != nil {
+		t.Fatalf("load base: %v", err)
+	}
+	err = cache.Update(func(r *Registry) error {
+		r.Projects = map[string]map[string]Entry{
+			"/project-a/.libra-skill/skills": {
+				"local-skill": {Name: "local-skill", Version: "1.0.0"},
+			},
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("concurrent project update: %v", err)
+	}
+
+	err = cache.UpdateIf(base, func(r *Registry) error {
+		r.Skills["global"] = Entry{Name: "global"}
+		return nil
+	})
+	if !errors.Is(err, ErrRegistryConflict) {
+		t.Fatalf("UpdateIf err = %v, want ErrRegistryConflict", err)
+	}
+}

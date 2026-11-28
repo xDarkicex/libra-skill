@@ -61,25 +61,18 @@ func newReindexCmd(opts *options) *cobra.Command {
 // a compare-and-set against the cache the rebuild was built from: a
 // publisher that wrote the cache in between is not overwritten.
 func reindex(ctx context.Context, opts *options) (*ReindexResult, error) {
-	cache := registry.NewCache(opts.paths.root)
+	cache := opts.cache()
 	base, err := cache.Load()
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "read registry: %v", err)
 	}
-	rebuilt, err := rebuildRegistry(ctx, opts.roots())
+	roots := opts.roots()
+	rebuilt, err := rebuildRegistry(ctx, roots)
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "rebuild registry: %v", err)
 	}
 	err = cache.UpdateIf(base, func(current *registry.Registry) error {
-		current.Skills = rebuilt.Skills
-		if len(rebuilt.Projects) > 0 {
-			if current.Projects == nil {
-				current.Projects = map[string]map[string]registry.Entry{}
-			}
-			for path, entries := range rebuilt.Projects {
-				current.Projects[path] = entries
-			}
-		}
+		applyRebuilt(current, rebuilt, roots.Project)
 		return nil
 	})
 	if errors.Is(err, registry.ErrRegistryConflict) {
@@ -88,19 +81,55 @@ func reindex(ctx context.Context, opts *options) (*ReindexResult, error) {
 	if err != nil {
 		return nil, errs.New(errs.CodeFailed, "write registry: %v", err)
 	}
+	visible := visibleNames(rebuilt, roots.Project)
 	result := &ReindexResult{
-		Count:   len(rebuilt.Skills),
-		Skills:  rebuilt.Names(),
-		Dropped: droppedSkills(base, rebuilt),
+		Count:   len(visible),
+		Skills:  visible,
+		Dropped: droppedSkills(base, rebuilt, roots.Project),
 	}
 	return result, nil
 }
 
-// droppedSkills names the skills that were cached and are not published.
-func droppedSkills(previous *registry.Registry, rebuilt *registry.Registry) []string {
+// applyRebuilt merges rebuilt global and current-project skills into current.
+//
+// Other projects' sections are preserved; the current project's section is
+// deleted if its last overlay skill was removed from disk.
+func applyRebuilt(current *registry.Registry, rebuilt *registry.Registry, project string) {
+	current.Skills = rebuilt.Skills
+	if project == "" {
+		return
+	}
+	entries := rebuilt.Projects[project]
+	if len(entries) == 0 {
+		delete(current.Projects, project)
+		return
+	}
+	if current.Projects == nil {
+		current.Projects = map[string]map[string]registry.Entry{}
+	}
+	current.Projects[project] = entries
+}
+
+// visibleNames returns the sorted names visible in project.
+func visibleNames(reg *registry.Registry, project string) []string {
+	entries := reg.VisibleEntries(project)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name)
+	}
+	return names
+}
+
+// droppedSkills names the skills that were cached for this scope and are not
+// published any more.
+func droppedSkills(previous *registry.Registry, rebuilt *registry.Registry, project string) []string {
+	kept := map[string]bool{}
+	for _, name := range visibleNames(rebuilt, project) {
+		kept[name] = true
+	}
 	dropped := make([]string, 0)
-	for _, name := range previous.Names() {
-		if _, present := rebuilt.Skills[name]; !present {
+	for _, name := range visibleNames(previous, project) {
+		if !kept[name] {
 			dropped = append(dropped, name)
 		}
 	}
@@ -192,7 +221,7 @@ func newStatusCmd(opts *options) *cobra.Command {
 
 // status compares the cache with the file system.
 func status(ctx context.Context, opts *options, integrity bool) (*StatusResult, error) {
-	cache := registry.NewCache(opts.paths.root)
+	cache := opts.cache()
 	loaded, err := cache.Load()
 	if err != nil {
 		return nil, errs.New(errs.CodeConfig, "read registry: %v", err)

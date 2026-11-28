@@ -32,6 +32,14 @@ func NewCache(root string) *Cache {
 	}
 }
 
+// NewCacheAt returns a cache pointing at an explicit registry file path.
+func NewCacheAt(path string) *Cache {
+	return &Cache{
+		Path:     path,
+		LockPath: filepath.Join(filepath.Dir(path), RegistryLockFile),
+	}
+}
+
 // Load reads the registry.
 //
 // A registry that does not exist is an empty one: the file is a cache, and a
@@ -115,7 +123,7 @@ func (c *Cache) UpdateIf(base *Registry, change func(*Registry) error) error {
 	if err != nil {
 		return err
 	}
-	if !sameSkills(registry, base) {
+	if !sameContent(registry, base) {
 		return ErrRegistryConflict
 	}
 	if err := change(registry); err != nil {
@@ -143,21 +151,41 @@ func (c *Cache) write(registry *Registry) error {
 	return writeFileAtomic(c.Path, encoded)
 }
 
-// sameSkills reports whether two registries hold the same skills.
+// sameContent reports whether two registries hold the same global skills
+// and the same project overlay maps.
 //
 // The comparison is by content, not by timestamp: the registry is written
 // in whole seconds, and two writes in the same second are different
 // registries.
-func sameSkills(current *Registry, base *Registry) bool {
+func sameContent(current *Registry, base *Registry) bool {
 	if current == nil || base == nil {
 		return current == base
 	}
-	if len(current.Skills) != len(base.Skills) {
+	return sameEntryMap(current.Skills, base.Skills) && sameProjects(current.Projects, base.Projects)
+}
+
+// sameEntryMap reports whether two skill maps hold the same entries.
+func sameEntryMap(a map[string]Entry, b map[string]Entry) bool {
+	if len(a) != len(b) {
 		return false
 	}
-	for name, entry := range base.Skills {
-		other, present := current.Skills[name]
+	for name, entry := range b {
+		other, present := a[name]
 		if !present || !reflect.DeepEqual(entry, other) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameProjects reports whether two project-overlay maps hold the same entries.
+func sameProjects(a map[string]map[string]Entry, b map[string]map[string]Entry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for project, entries := range b {
+		other, present := a[project]
+		if !present || !sameEntryMap(other, entries) {
 			return false
 		}
 	}

@@ -12,6 +12,15 @@ import (
 	"github.com/xDarkicex/libra-skill/internal/store"
 )
 
+// cache returns the registry cache for the resolved options, honoring
+// --registry when set.
+func (o *options) cache() *registry.Cache {
+	if o.paths.registry != "" {
+		return registry.NewCacheAt(o.paths.registry)
+	}
+	return registry.NewCache(o.paths.root)
+}
+
 // roots returns the storage roots a command works against.
 //
 // The project overlay is the working directory's: a project holds its own

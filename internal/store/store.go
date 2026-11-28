@@ -154,11 +154,7 @@ func (s *Store) Collection(name string) (*libravdb.Collection, error) {
 // does not match is refused rather than migrated: the schema says what a
 // published revision means.
 func declareCollections(ctx context.Context, db *libravdb.Database) error {
-	declarations, err := collectionDeclarations()
-	if err != nil {
-		return err
-	}
-	for _, declaration := range declarations {
+	for _, declaration := range collectionDeclarations() {
 		if err := declareCollection(ctx, db, declaration); err != nil {
 			return err
 		}
@@ -167,31 +163,33 @@ func declareCollections(ctx context.Context, db *libravdb.Database) error {
 }
 
 // collectionDeclarations returns the collections of a skill database.
-func collectionDeclarations() ([]collectionDecl, error) {
-	graph, err := libravdb.NewGraph(libravdb.GraphConfig{})
-	if err != nil {
-		return nil, fmt.Errorf("create graph: %w", err)
-	}
+func collectionDeclarations() []collectionDecl {
 	return []collectionDecl{
 		{name: CollectionSkill, schema: SkillSchema},
-		{name: CollectionNodes, schema: NodesSchema, graph: true, options: []libravdb.CollectionOption{libravdb.WithGraph(graph)}},
-		{name: CollectionResources, schema: ResourcesSchema, indexed: []string{"kind", "name"}, options: []libravdb.CollectionOption{libravdb.WithIndexedFields("kind", "name")}},
-		{name: CollectionResourceChunks, schema: ResourceChunksSchema, indexed: []string{"resource_id"}, options: []libravdb.CollectionOption{libravdb.WithIndexedFields("resource_id")}},
+		{name: CollectionNodes, schema: NodesSchema, graph: true},
+		{name: CollectionResources, schema: ResourcesSchema, indexed: []string{"kind", "name"}},
+		{name: CollectionResourceChunks, schema: ResourceChunksSchema, indexed: []string{"resource_id"}},
 		{name: CollectionDependencies, schema: DependenciesSchema},
 		{name: CollectionPublications, schema: PublicationsSchema},
 		{name: CollectionTags, schema: TagsSchema},
-	}, nil
+	}
 }
 
 // declareCollection declares one collection, or checks an existing one.
 func declareCollection(ctx context.Context, db *libravdb.Database, declaration collectionDecl) error {
-	options := append(
-		[]libravdb.CollectionOption{libravdb.WithMetadataOnly(), libravdb.WithMetadataSchema(declaration.schema)},
-		declaration.options...,
-	)
-	_, err := db.CreateCollection(ctx, declaration.name, options...)
+	if existing, err := db.GetCollection(declaration.name); err == nil {
+		return verifyCollection(declaration, existing)
+	}
+	options, graph, err := buildCollectionOptions(declaration)
+	if err != nil {
+		return err
+	}
+	_, err = db.CreateCollection(ctx, declaration.name, options...)
 	if err == nil {
 		return nil
+	}
+	if graph != nil {
+		_ = graph.Close()
 	}
 	if !errors.Is(err, libravdb.ErrCollectionExists) {
 		return fmt.Errorf("declare collection %s: %w", declaration.name, err)
@@ -201,6 +199,27 @@ func declareCollection(ctx context.Context, db *libravdb.Database, declaration c
 		return fmt.Errorf("open collection %s: %w", declaration.name, err)
 	}
 	return verifyCollection(declaration, collection)
+}
+
+// buildCollectionOptions constructs the options for creating a new collection.
+func buildCollectionOptions(declaration collectionDecl) ([]libravdb.CollectionOption, libravdb.Graph, error) {
+	options := []libravdb.CollectionOption{
+		libravdb.WithMetadataOnly(),
+		libravdb.WithMetadataSchema(declaration.schema),
+	}
+	if len(declaration.indexed) > 0 {
+		options = append(options, libravdb.WithIndexedFields(declaration.indexed...))
+	}
+	var graph libravdb.Graph
+	if declaration.graph {
+		g, err := libravdb.NewGraph(libravdb.GraphConfig{})
+		if err != nil {
+			return nil, nil, fmt.Errorf("create graph: %w", err)
+		}
+		graph = g
+		options = append(options, libravdb.WithGraph(graph))
+	}
+	return options, graph, nil
 }
 
 // verifyCollection checks that an existing collection is the one this build
@@ -261,5 +280,4 @@ type collectionDecl struct {
 	schema  libravdb.MetadataSchema
 	indexed []string
 	graph   bool
-	options []libravdb.CollectionOption
 }

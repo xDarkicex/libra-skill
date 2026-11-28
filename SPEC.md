@@ -268,12 +268,18 @@ The graph is interpreted as **two logical projections**. Only control-flow edges
       "content_hash": "sha256:9f2b...",
       "published_at": "2026-11-27T10:00:00Z"
     }
+  },
+  "projects": {
+    "/path/to/project/.libra-skill/skills": {
+      "local-skill": { "...": "project-scoped overlay entry" }
+    }
   }
 }
 ```
 
+- **Project overlay scoping:** Global published skills live under `skills`. Project overlay skills live under `projects[<overlay-skills-dir>]` so a project skill never leaks into other projects; readers (`list`, `index`, `match`, `status`) merge `skills` with the caller's own `projects[<overlay-skills-dir>]`, with the project entry shadowing any same-named global skill. `reindex` updates `skills` and only the caller's project section (removing that section if empty) without touching other projects.
 - **Authority:** Each skill's `.libravdb` is authoritative for metadata, dependencies, kind, and DAG. `registry.json` mirrors published routing fields for zero-DB-open discovery.
-- **Concurrency:** `registry.lock` (`flock(LOCK_EX)`) guards all read-modify-write cycles; writes go to a temp file in the same directory and `rename()` atomically into place.
+- **Concurrency:** `registry.lock` (`flock(LOCK_EX)`) guards all read-modify-write cycles (including content-based compare-and-set over both `skills` and `projects`); writes go to a temp file in the same directory, `fsync`, and `rename()` atomically into place.
 - **Drift & integrity:** `status` performs a cheap filesystem + registry check (missing dirs, unregistered dirs, pending publication journals). Full content-hash verification runs only on `status --integrity` or `verify-integrity`.
 
 ---

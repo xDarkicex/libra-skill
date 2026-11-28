@@ -230,3 +230,40 @@ func TestStatusReportsAMalformedBlock(t *testing.T) {
 		t.Fatalf("state = %+v, want no block", states[0])
 	}
 }
+
+func TestSyncRefusesTrailingAndDuplicateFences(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{"trailing end marker", Block() + "\n" + EndMarker + "\n"},
+		{"duplicate block", Block() + "\nhost text\n" + Block()},
+		{"leading end marker", EndMarker + "\n" + Block()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, ClaudeFile)
+			if err := os.WriteFile(path, []byte(tc.content), 0o644); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			if _, err := Sync(dir, []string{TargetClaude}); err == nil {
+				t.Fatalf("Sync accepted malformed file (%s)", tc.name)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read: %v", err)
+			}
+			if string(got) != tc.content {
+				t.Fatalf("file was modified on malformed input (%s)", tc.name)
+			}
+			states, err := Status(dir, []string{TargetClaude})
+			if err != nil {
+				t.Fatalf("status: %v", err)
+			}
+			if !states[0].Malformed || states[0].Present {
+				t.Fatalf("state = %+v, want malformed=true present=false", states[0])
+			}
+		})
+	}
+}

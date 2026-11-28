@@ -297,12 +297,19 @@ func extract(content string) (string, bool, bool) {
 		// An end marker with no begin marker is a broken fence.
 		return "", false, strings.Contains(content, EndMarker)
 	}
+	if strings.Contains(content[:start], EndMarker) {
+		return "", false, true
+	}
 	rest := content[start+len(BeginMarker):]
 	end := strings.Index(rest, EndMarker)
 	if end < 0 {
 		return "", false, true
 	}
 	if strings.Contains(rest[:end], BeginMarker) {
+		return "", false, true
+	}
+	trailing := rest[end+len(EndMarker):]
+	if strings.Contains(trailing, BeginMarker) || strings.Contains(trailing, EndMarker) {
 		return "", false, true
 	}
 	return content[start : start+len(BeginMarker)+end+len(EndMarker)], true, false

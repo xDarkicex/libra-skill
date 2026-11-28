@@ -480,3 +480,67 @@ func TestStatusIntegrityDoesNotCreateAMissingDatabase(t *testing.T) {
 		t.Fatal("the integrity check created a database")
 	}
 }
+
+func mustRunJSONData(t *testing.T, args ...string) map[string]any {
+	t.Helper()
+	code, stdout, stderr := run(t, args...)
+	if code != 0 {
+		t.Fatalf("command %v: exit code = %d (stderr: %s)", args, code, stderr)
+	}
+	return envelope(t, stdout)["data"].(map[string]any)
+}
+
+func TestReindexDropsRemovedLastProjectOverlaySkill(t *testing.T) {
+	root := t.TempDir()
+	project := t.TempDir()
+	overlay := registry.OverlaySkillsDir(project)
+	publishSkillIn(t, overlay, "ephemeral")
+
+	t.Chdir(project)
+	data := mustRunJSONData(t, "reindex", "--root", root, "--json")
+	if data["count"] != float64(1) {
+		t.Fatalf("count = %v, want 1", data["count"])
+	}
+
+	if err := os.RemoveAll(filepath.Join(overlay, "ephemeral")); err != nil {
+		t.Fatalf("remove overlay skill: %v", err)
+	}
+	data = mustRunJSONData(t, "reindex", "--root", root, "--json")
+	if data["count"] != float64(0) {
+		t.Fatalf("count after removal = %v, want 0", data["count"])
+	}
+	dropped := data["dropped"].([]any)
+	if len(dropped) != 1 || dropped[0] != "ephemeral" {
+		t.Fatalf("dropped = %v, want [ephemeral]", dropped)
+	}
+
+	listData := mustRunJSONData(t, "list", "--root", root, "--json")
+	if listData["count"] != float64(0) {
+		t.Fatalf("list still sees removed project skill: %v", listData)
+	}
+}
+
+func TestRegistryFlagOverridesDefaultCachePath(t *testing.T) {
+	root := t.TempDir()
+	customRegistry := filepath.Join(t.TempDir(), "custom-registry.json")
+	publishSkill(t, root, "audit")
+
+	code, _, stderr := run(t, "reindex", "--root", root, "--registry", customRegistry, "--json")
+	if code != 0 {
+		t.Fatalf("reindex: exit code = %d (stderr: %s)", code, stderr)
+	}
+	if _, err := os.Stat(customRegistry); err != nil {
+		t.Fatalf("expected custom registry at %s: %v", customRegistry, err)
+	}
+	if _, err := os.Stat(registry.RegistryPath(root)); !os.IsNotExist(err) {
+		t.Fatalf("default registry should not have been written")
+	}
+
+	code, stdout, stderr := run(t, "list", "--root", root, "--registry", customRegistry, "--json")
+	if code != 0 {
+		t.Fatalf("list: exit code = %d (stderr: %s)", code, stderr)
+	}
+	if envelope(t, stdout)["data"].(map[string]any)["count"] != float64(1) {
+		t.Fatalf("list via --registry returned wrong count: %s", stdout)
+	}
+}
