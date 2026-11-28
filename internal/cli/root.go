@@ -88,6 +88,7 @@ func newRootCmd(opts *options) *cobra.Command {
 	cmd.SetHelpCommand(newHelpCmd(opts))
 	newSurfaceCommands(cmd, opts)
 	bindLifecycleCommands(cmd, opts)
+	bindSessionCommands(cmd, opts)
 
 	// An argument the root did not route to a subcommand is an unknown
 	// command, and the taxonomy calls that a usage error.

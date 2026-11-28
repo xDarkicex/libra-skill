@@ -136,6 +136,7 @@ func skillFromRecord(record *libravdb.Record) (*model.Skill, error) {
 		PublishedAt:  metadataString(record, "published_at"),
 		Mode:         model.ExecutionMode(metadataString(record, "mode")),
 		MaxSteps:     int(metadataInt(record, "max_steps")),
+		EntryNode:    metadataString(record, "entry_node"),
 	}
 	triggers, err := metadataJSON[model.TriggerSpec](record, "triggers")
 	if err != nil {
@@ -200,6 +201,7 @@ func skillToMetadata(skill model.Skill) (map[string]any, error) {
 		"triggers":           string(triggers),
 		"mode":               string(skill.Mode),
 		"max_steps":          int64(skill.MaxSteps),
+		"entry_node":         skill.EntryNode,
 		"output_schema":      string(outputSchema),
 		"required_tools":     string(tools),
 		"cleanup_policy":     string(cleanup),

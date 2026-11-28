@@ -46,7 +46,7 @@ func TestRecoveryRepairsUnstampedPublicationLSN(t *testing.T) {
 
 	draft := mustCreateDraft(t, dir, "repair-lsn", CreateOptions{Kind: model.SkillKnowledge, Description: "repair"})
 	pubID := "pub-unstamped-1"
-	skill := buildPublishedSkill(draft.Skill, 1, "1.0.0", "sha256:abc", nowRFC3339())
+	skill := buildPublishedSkill(draft.Skill, draft.EntryNode, 1, "1.0.0", "sha256:abc", nowRFC3339())
 	pub := model.Publication{
 		PublicationID:    pubID,
 		Revision:         1,

@@ -140,7 +140,7 @@ func executePublishCommit(
 	if err != nil {
 		return nil, err
 	}
-	skill := buildPublishedSkill(draft.Skill, targetRev, opts.Version, contentHash, now)
+	skill := buildPublishedSkill(draft.Skill, draft.EntryNode, targetRev, opts.Version, contentHash, now)
 	pub := model.Publication{
 		PublicationID:    pubID,
 		Revision:         targetRev,
@@ -707,8 +707,11 @@ func sortedDeps(in []model.Dependency) []model.Dependency {
 	return out
 }
 
-func buildPublishedSkill(base model.Skill, rev int64, version string, contentHash string, now string) model.Skill {
+func buildPublishedSkill(base model.Skill, entryNode string, rev int64, version string, contentHash string, now string) model.Skill {
 	skill := base
+	if entryNode != "" {
+		skill.EntryNode = entryNode
+	}
 	skill.State = model.StatePublished
 	skill.Revision = rev
 	if version != "" {

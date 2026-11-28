@@ -152,6 +152,7 @@ type Skill struct {
 	RequiredTools []string        `json:"required_tools,omitempty"`
 	Mode          ExecutionMode   `json:"mode"`
 	MaxSteps      int             `json:"max_steps"`
+	EntryNode     string          `json:"entry_node,omitempty"`
 	CleanupPolicy []CleanupAction `json:"cleanup_policy,omitempty"`
 }
 

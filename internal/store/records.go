@@ -350,6 +350,7 @@ func (s *Store) SnapshotDraftAtLSN(ctx context.Context, lsn uint64) (*model.Draf
 	}
 	return &model.Draft{
 		Version:      model.DraftVersion,
+		EntryNode:    skill.EntryNode,
 		Skill:        *skill,
 		Nodes:        nodes,
 		Edges:        edges,

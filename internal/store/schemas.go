@@ -27,6 +27,7 @@ var (
 		"triggers":           libravdb.JSONField,
 		"mode":               libravdb.StringField,
 		"max_steps":          libravdb.IntField,
+		"entry_node":         libravdb.StringField,
 		"output_schema":      libravdb.JSONField,
 		"required_tools":     libravdb.JSONField,
 		"cleanup_policy":     libravdb.JSONField,
