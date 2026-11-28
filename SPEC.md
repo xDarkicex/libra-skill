@@ -383,8 +383,8 @@ Validation failures exit `6` (config) with the specific rule and entity ID.
 
 ### 7.4 Interchange formats (`ingest` / `export`)
 
-- **`skill-yaml` (`skill.yaml`):** Canonical lossless YAML representation of package metadata, nodes, edges, resources, dependencies, and relational collections. `export` emits sorted IDs/edges for deterministic diffs and supports `--revision <rev|semver>` to reconstruct any historical version including its pinned resource bytes.
-- **`agent-skill` (`SKILL.md` + `scripts/` + `references/` + `assets/`):** Deterministic import mapping YAML frontmatter to routing metadata, preserving the Markdown body as an initial instruction node, and registering companion files as typed resources. Does not infer a DAG from prose.
+- **`skill-yaml` (`skill.yaml`):** Canonical lossless YAML representation (`version: 1` required) of package metadata, nodes, edges, resources, dependencies, and relational collections. `export` emits sorted IDs/edges for deterministic diffs and supports `--revision <rev|semver>` to reconstruct any historical version, embedding each pinned resource's immutable bytes as `content_base64` (verified against `sha256` on `ingest`).
+- **`agent-skill` (`SKILL.md` + `scripts/` + `references/` + `assets/`):** Deterministic import mapping YAML frontmatter to routing metadata, preserving the Markdown body as an initial instruction node, and registering companion files (verified to reside strictly inside the source directory) as typed resources. Does not infer a DAG from prose. Both formats run §7.3 validation before staging or writing `draft.json`.
 
 ---
 
