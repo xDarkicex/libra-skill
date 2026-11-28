@@ -312,7 +312,6 @@ func buildNewSession(dir string, snap *publishedSnapshot, entryID string, deps m
 		Visited:            []string{entryID},
 		CompletedNodes:     []string{},
 		NodeResults:        map[string]any{},
-		Variables:          map[string]any{},
 		BranchHistory:      []BranchStep{},
 		Verifications:      []VerificationRecord{},
 		CleanupPolicy:      snap.skill.CleanupPolicy,

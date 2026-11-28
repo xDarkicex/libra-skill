@@ -361,12 +361,20 @@ func validateForkNode(nodeID string, edges []Edge, issues *[]ValidationIssue) {
 }
 
 func validateJoinNode(nodeID string, nodes []Node, edges []Edge, issues *[]ValidationIssue) {
+	if hasIncomingBranchEdge(nodeID, edges) {
+		*issues = append(*issues, ValidationIssue{
+			Rule:     "node.join_edge_kind",
+			EntityID: nodeID,
+			Message:  "join node requires unconditional next incoming edges, not conditional branch edges",
+		})
+		return
+	}
 	preds := joinIncomingPredecessors(nodeID, edges)
 	if len(preds) < 2 {
 		*issues = append(*issues, ValidationIssue{
 			Rule:     "node.join_fanin",
 			EntityID: nodeID,
-			Message:  fmt.Sprintf("join node requires at least 2 distinct incoming control-flow edges, found %d", len(preds)),
+			Message:  fmt.Sprintf("join node requires at least 2 distinct incoming next edges, found %d", len(preds)),
 		})
 		return
 	}
@@ -379,10 +387,19 @@ func validateJoinNode(nodeID string, nodes []Node, edges []Edge, issues *[]Valid
 	}
 }
 
+func hasIncomingBranchEdge(joinID string, edges []Edge) bool {
+	for _, e := range edges {
+		if e.To == joinID && e.Kind == EdgeBranch {
+			return true
+		}
+	}
+	return false
+}
+
 func joinIncomingPredecessors(joinID string, edges []Edge) []string {
 	seen := map[string]bool{}
 	for _, e := range edges {
-		if e.To == joinID && (e.Kind == EdgeNext || e.Kind == EdgeBranch) {
+		if e.To == joinID && e.Kind == EdgeNext {
 			seen[e.From] = true
 		}
 	}

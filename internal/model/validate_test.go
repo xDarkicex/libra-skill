@@ -243,3 +243,37 @@ func TestValidateDraftRejectsMutuallyExclusiveJoin(t *testing.T) {
 		t.Fatalf("expected node.join_fork_match issue, got %+v", res.Issues)
 	}
 }
+
+func TestValidateDraftRejectsConditionalBranchIntoJoin(t *testing.T) {
+	// Even with a common fork, a conditional branch edge directly into a join
+	// can skip the join and deadlock the barrier.
+	d := &Draft{
+		Version:   DraftVersion,
+		EntryNode: "fanout",
+		Skill: Skill{
+			Name:        "cond-join",
+			Kind:        SkillWorkflow,
+			Description: "Fork leg with conditional branch into join",
+			Mode:        ModeReadOnly,
+			MaxSteps:    10,
+		},
+		Nodes: []Node{
+			{ID: "fanout", Kind: NodeFork, Title: "Fork"},
+			{ID: "a", Kind: NodeBranch, Title: "Branch A"},
+			{ID: "b", Kind: NodeStep, Title: "Step B"},
+			{ID: "alt", Kind: NodeStep, Title: "Alt Exit"},
+			{ID: "sync", Kind: NodeJoin, Title: "Join"},
+		},
+		Edges: []Edge{
+			{ID: "e1", From: "fanout", To: "a", Kind: EdgeNext},
+			{ID: "e2", From: "fanout", To: "b", Kind: EdgeNext},
+			{ID: "e3", From: "a", To: "sync", Kind: EdgeBranch, Label: "go"},
+			{ID: "e4", From: "a", To: "alt", Kind: EdgeBranch, Label: "skip"},
+			{ID: "e5", From: "b", To: "sync", Kind: EdgeNext},
+		},
+	}
+	res := ValidateDraft(d, ValidateOptions{ExpectedName: "cond-join"})
+	if res.Valid {
+		t.Fatal("expected conditional branch edge into join to fail validation")
+	}
+}

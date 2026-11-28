@@ -462,7 +462,6 @@ Collection schemas and records participate in validation, `commit`, `AS OF LSN` 
   "visited": ["scan"],
   "completed_nodes": [],
   "node_results": {},
-  "variables": {},
   "branch_history": [],
   "verifications": [],
   "started_at": "2026-11-27T10:00:00Z",

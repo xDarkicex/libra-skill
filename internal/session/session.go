@@ -106,7 +106,6 @@ type Session struct {
 	Visited            []string                   `json:"visited"`
 	CompletedNodes     []string                   `json:"completed_nodes"`
 	NodeResults        map[string]any             `json:"node_results"`
-	Variables          map[string]any             `json:"variables"`
 	BranchHistory      []BranchStep               `json:"branch_history"`
 	Verifications      []VerificationRecord       `json:"verifications"`
 	ForcedFinish       bool                       `json:"forced_finish,omitempty"`
@@ -402,9 +401,6 @@ func normalizeSessionMaps(sess *Session) {
 	}
 	if sess.NodeResults == nil {
 		sess.NodeResults = map[string]any{}
-	}
-	if sess.Variables == nil {
-		sess.Variables = map[string]any{}
 	}
 }
 
