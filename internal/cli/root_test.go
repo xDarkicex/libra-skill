@@ -216,15 +216,15 @@ func TestHelpFlagPrintsTextWithoutJSON(t *testing.T) {
 
 func TestArgumentsAfterTheSeparatorAreNotCLIFlags(t *testing.T) {
 	// A script's own arguments must not be read as the CLI's flags.
-	code, stdout, stderr := run(t, "script", "my-skill", "parse-log", "--", "--version")
-	if code != 1 {
-		t.Fatalf("exit code = %d, want 1", code)
+	code, stdout, stderr := run(t, "script", "my-skill", "parse-log", "--root", t.TempDir(), "--", "--version")
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3 (notfound)", code)
 	}
 	if strings.Contains(stdout, "libra-skill dev") {
 		t.Fatalf("stdout = %q, want the script's arguments left alone", stdout)
 	}
-	if !strings.Contains(stderr, "not implemented") {
-		t.Fatalf("stderr = %q, want the script command to run", stderr)
+	if !strings.Contains(stderr, "notfound") {
+		t.Fatalf("stderr = %q, want the script command to run and report missing skill", stderr)
 	}
 }
 

@@ -198,7 +198,14 @@ var commandSurface = []commandSpec{
 		short: "Work with a skill's typed resources",
 		subs: []commandSpec{
 			{name: "list", short: "List a skill's resources", args: []argSpec{argSkill}},
-			{name: "get", use: "get <skill> <resource>", short: "Show one resource", args: []argSpec{argSkill, argResource}},
+			{name: "get", use: "get <skill> <resource>", short: "Show one resource", args: []argSpec{argSkill, argResource}, flags: []flagSpec{
+				{name: "mode", usage: "hydration mode (metadata, path, content, range, section)", kind: flagString, def: "metadata"},
+				{name: "lines", usage: "1-based line range start:end for range mode", kind: flagString},
+				{name: "bytes", usage: "0-based byte range start:end for range mode", kind: flagString},
+				{name: "section", usage: "Markdown heading section for section mode", kind: flagString},
+				{name: "max-bytes", usage: "maximum bytes to return", kind: flagInt, def: "65536"},
+				{name: "session", usage: "read from a session's pinned revision", kind: flagString},
+			}},
 			{name: "add", short: "Add a resource to the draft", args: []argSpec{argSkill}, flags: []flagSpec{
 				{name: "id", usage: "the resource's identifier", kind: flagString, required: true},
 				{name: "name", usage: "the resource's name", kind: flagString, required: true},

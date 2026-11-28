@@ -11,6 +11,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"strconv"
 	"strings"
@@ -89,6 +90,8 @@ func newRootCmd(opts *options) *cobra.Command {
 	newSurfaceCommands(cmd, opts)
 	bindLifecycleCommands(cmd, opts)
 	bindSessionCommands(cmd, opts)
+	bindRunnerCommands(cmd, opts)
+	bindCRUDCommands(cmd, opts)
 
 	// An argument the root did not route to a subcommand is an unknown
 	// command, and the taxonomy calls that a usage error.
@@ -127,6 +130,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return errs.CodeOK
 	}
 	code := errs.CodeOf(err)
+	var already *reportedError
+	if errors.As(err, &already) {
+		return code
+	}
 	printer := output.NewPrinter(stdout, stderr, opts.json || request.json)
 	if writeErr := printer.Fail(request.commandName(cmd), code, errs.Kind(code), err.Error()); writeErr != nil {
 		return errs.CodeFailed

@@ -100,13 +100,19 @@ func (p *Printer) OK(command string, res Result) error {
 // Failures go to stderr in both modes: stdout stays clean for the reply a
 // caller pipes somewhere else.
 func (p *Printer) Fail(command string, code int, kind, message string) error {
+	return p.FailWithData(command, code, kind, message, nil)
+}
+
+// FailWithData writes a failed reply that still carries structured payload
+// data (such as a child script's exit_code, stdout, and stderr).
+func (p *Printer) FailWithData(command string, code int, kind, message string, data any) error {
 	failure := &Failure{Code: code, Kind: kind, Message: message}
 	if p.js {
 		if err := p.writeEnvelope(p.err, Envelope{
 			ProtocolVersion: ProtocolVersion,
 			Command:         command,
 			OK:              false,
-			Data:            payload(nil),
+			Data:            payload(data),
 			Error:           failure,
 		}); err != nil {
 			return err

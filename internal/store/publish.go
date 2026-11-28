@@ -585,20 +585,14 @@ func validateForPublish(dir string, draft *model.Draft, opts PublishOptions) err
 
 func resourceBytesAvailable(dir string, r model.DraftResource) bool {
 	if r.SourcePath != "" {
-		return fileExists(resolveResourceSource(dir, r.SourcePath))
+		p, err := SafeResourceSource(dir, r.SourcePath)
+		return err == nil && fileExists(p)
 	}
 	if ValidSHA256(r.SHA256) {
 		p, err := ObjectPath(dir, r.SHA256)
 		return err == nil && fileExists(p)
 	}
 	return false
-}
-
-func resolveResourceSource(dir string, src string) string {
-	if filepath.IsAbs(src) {
-		return src
-	}
-	return filepath.Join(dir, src)
 }
 
 func stageResourcesAndChunks(dir string, draft *model.Draft) (stagedPayload, error) {
@@ -621,7 +615,11 @@ func stageResourcesAndChunks(dir string, draft *model.Draft) (stagedPayload, err
 func stageOneResource(dir string, dr model.DraftResource) (model.Resource, []byte, error) {
 	res := dr.Resource
 	if dr.SourcePath != "" {
-		data, err := os.ReadFile(resolveResourceSource(dir, dr.SourcePath))
+		safePath, err := SafeResourceSource(dir, dr.SourcePath)
+		if err != nil {
+			return model.Resource{}, nil, fmt.Errorf("resource %q: %w", dr.ID, err)
+		}
+		data, err := os.ReadFile(safePath)
 		if err != nil {
 			return model.Resource{}, nil, fmt.Errorf("read resource %q: %w", dr.ID, err)
 		}

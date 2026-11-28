@@ -192,8 +192,11 @@ func (s *Store) Create(sess *Session) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(scratchDir, 0o755); err != nil {
+	if err := os.MkdirAll(scratchDir, 0o700); err != nil {
 		return fmt.Errorf("create session scratch: %w", err)
+	}
+	if err := os.Chmod(scratchDir, 0o700); err != nil {
+		return fmt.Errorf("restrict session scratch permissions: %w", err)
 	}
 	lock, err := registry.Acquire(lockPath, registry.LockTimeout)
 	if err != nil {

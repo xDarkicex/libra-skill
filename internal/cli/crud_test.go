@@ -1,0 +1,119 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestNodeEdgeAndDepCRUDNonUpsertAndGraph(t *testing.T) {
+	root := t.TempDir()
+	mustRunJSONData(t, "create", "auditor", "--root", root, "--kind", "hybrid", "--description", "Auditor", "--max-steps", "10", "--json")
+
+	// Node CRUD + duplicate conflict (4).
+	mustRunJSONData(t, "node", "add", "auditor", "--root", root, "--id", "n1", "--kind", "step", "--title", "Scan", "--instructions", "Scan SQL", "--json")
+	if code, _, _ := run(t, "node", "add", "auditor", "--root", root, "--id", "n1", "--json"); code != 4 {
+		t.Fatalf("duplicate node add exit code = %d, want 4", code)
+	}
+	mustRunJSONData(t, "node", "add", "auditor", "--root", root, "--id", "n2", "--kind", "step", "--title", "Report", "--json")
+	mustRunJSONData(t, "node", "add", "auditor", "--root", root, "--id", "k1", "--kind", "knowledge", "--title", "Locks", "--json")
+	mustRunJSONData(t, "node", "update", "auditor", "n1", "--root", root, "--title", "Scan v2", "--json")
+	if mustRunJSONData(t, "node", "get", "auditor", "n1", "--root", root, "--json")["title"] != "Scan v2" {
+		t.Fatal("node update did not persist")
+	}
+
+	// Edge CRUD (control-flow + knowledge projections) + duplicate conflict (4).
+	mustRunJSONData(t, "edge", "add", "auditor", "--root", root, "--from", "n1", "--to", "n2", "--kind", "next", "--json")
+	if code, _, _ := run(t, "edge", "add", "auditor", "--root", root, "--from", "n1", "--to", "n2", "--kind", "next", "--json"); code != 4 {
+		t.Fatalf("duplicate edge add exit code = %d, want 4", code)
+	}
+	mustRunJSONData(t, "edge", "add", "auditor", "--root", root, "--from", "n1", "--to", "k1", "--kind", "reference", "--json")
+
+	// Dep CRUD + duplicate conflict (4).
+	mustRunJSONData(t, "dep", "add", "auditor", "--root", root, "--target", "pg-locks", "--kind", "optional", "--constraint", "^1.0.0", "--json")
+	if code, _, _ := run(t, "dep", "add", "auditor", "--root", root, "--target", "pg-locks", "--json"); code != 4 {
+		t.Fatalf("duplicate dep add exit code = %d, want 4", code)
+	}
+	mustRunJSONData(t, "dep", "remove", "auditor", "pg-locks", "--root", root, "--json")
+
+	// Publish and inspect two-projection graph.
+	mustRunJSONData(t, "commit", "auditor", "--root", root, "--base", "0", "--version", "1.0.0", "--json")
+	g := mustRunJSONData(t, "graph", "auditor", "--root", root, "--json")
+	if len(g["control_flow_edges"].([]any)) != 1 || len(g["knowledge_edges"].([]any)) != 1 {
+		t.Fatalf("unexpected graph projections: %v", g)
+	}
+
+	// Remove node & verify notfound (3).
+	mustRunJSONData(t, "node", "remove", "auditor", "k1", "--root", root, "--json")
+	if code, _, _ := run(t, "node", "get", "auditor", "k1", "--root", root, "--json"); code != 3 {
+		t.Fatalf("get removed node exit code = %d, want 3", code)
+	}
+}
+
+func TestResourceAndCollectionCRUDAndHydrationBounds(t *testing.T) {
+	root := t.TempDir()
+	mustRunJSONData(t, "create", "kb", "--root", root, "--kind", "knowledge", "--description", "KB", "--json")
+	mustRunJSONData(t, "node", "add", "kb", "--root", root, "--id", "k1", "--kind", "knowledge", "--json")
+
+	// Resource add, bind, section/bounded get, update, unbind, remove.
+	srcFile := filepath.Join(t.TempDir(), "locks.md")
+	_ = os.WriteFile(srcFile, []byte("# Overview\nIntro.\n\n## DDL\nDROP TABLE acquires ACCESS EXCLUSIVE.\n"), 0o644)
+
+	mustRunJSONData(t, "resource", "add", "kb", "--root", root, "--id", "locks", "--name", "locks.md", "--kind", "reference", "--path", srcFile, "--indexed", "--json")
+	if code, _, _ := run(t, "resource", "add", "kb", "--root", root, "--id", "locks", "--name", "locks.md", "--json"); code != 4 {
+		t.Fatalf("duplicate resource add exit code = %d, want 4", code)
+	}
+	mustRunJSONData(t, "resource", "bind", "kb", "locks", "k1", "--root", root, "--json")
+
+	secData := mustRunJSONData(t, "resource", "get", "kb", "locks", "--root", root, "--section", "DDL", "--max-bytes", "24", "--json")
+	if !strings.Contains(secData["content"].(string), "## DDL") || secData["truncated"] != true {
+		t.Fatalf("bounded section get = %v", secData)
+	}
+	mustRunJSONData(t, "resource", "unbind", "kb", "locks", "k1", "--root", root, "--json")
+	mustRunJSONData(t, "resource", "remove", "kb", "locks", "--root", root, "--json")
+
+	// Collection add, get, update, remove.
+	mustRunJSONData(t, "collection", "add", "kb", "--root", root, "--name", "lock_rules",
+		"--schema", `{"operation":{"type":"string","indexed":true}}`,
+		"--record", `{"id":"r1","operation":"DROP TABLE"}`, "--json")
+	if code, _, _ := run(t, "collection", "add", "kb", "--root", root, "--name", "lock_rules", "--json"); code != 4 {
+		t.Fatalf("duplicate collection add exit code = %d, want 4", code)
+	}
+	colData := mustRunJSONData(t, "collection", "update", "kb", "lock_rules", "--root", root,
+		"--record", `{"id":"r2","operation":"ALTER TABLE"}`, "--json")
+	if len(colData["records"].([]any)) != 2 {
+		t.Fatalf("collection records = %v, want 2", colData["records"])
+	}
+	mustRunJSONData(t, "collection", "remove", "kb", "lock_rules", "--root", root, "--json")
+	if code, _, _ := run(t, "collection", "get", "kb", "lock_rules", "--root", root, "--json"); code != 3 {
+		t.Fatalf("get removed collection exit code = %d, want 3", code)
+	}
+}
+
+func TestDuplicateResourceAddDoesNotOverwriteStagedFileAndUnbindByNameWorks(t *testing.T) {
+	root := t.TempDir()
+	mustRunJSONData(t, "create", "kb2", "--root", root, "--kind", "knowledge", "--description", "KB2", "--json")
+	mustRunJSONData(t, "node", "add", "kb2", "--root", root, "--id", "k1", "--kind", "knowledge", "--json")
+
+	src1 := filepath.Join(t.TempDir(), "v1.md")
+	src2 := filepath.Join(t.TempDir(), "v2.md")
+	_ = os.WriteFile(src1, []byte("original-content"), 0o644)
+	_ = os.WriteFile(src2, []byte("attacker-overwrite"), 0o644)
+
+	mustRunJSONData(t, "resource", "add", "kb2", "--root", root, "--id", "doc", "--name", "guide.md", "--path", src1, "--json")
+	if code, _, _ := run(t, "resource", "add", "kb2", "--root", root, "--id", "doc", "--name", "guide.md", "--path", src2, "--json"); code != 4 {
+		t.Fatalf("duplicate add exit code = %d, want 4", code)
+	}
+	got := mustRunJSONData(t, "resource", "get", "kb2", "doc", "--root", root, "--mode", "content", "--json")
+	if got["content"] != "original-content" {
+		t.Fatalf("failed duplicate add overwrote staged file: got %q", got["content"])
+	}
+
+	// Bind by ID, unbind by resource Name ("guide.md"), then verify second unbind returns 3 (notfound).
+	mustRunJSONData(t, "resource", "bind", "kb2", "doc", "k1", "--root", root, "--json")
+	mustRunJSONData(t, "resource", "unbind", "kb2", "guide.md", "k1", "--root", root, "--json")
+	if code, _, _ := run(t, "resource", "unbind", "kb2", "guide.md", "k1", "--root", root, "--json"); code != 3 {
+		t.Fatalf("second unbind exit code = %d, want 3", code)
+	}
+}
