@@ -134,6 +134,129 @@ func TestVersionFlagPrintsText(t *testing.T) {
 	}
 }
 
+func TestJSONHelpFlagEmitsAnEnvelope(t *testing.T) {
+	code, stdout, stderr := run(t, "--json", "--help")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatalf("stdout is not an envelope: %v", err)
+	}
+	if envelope["ok"] != true {
+		t.Fatalf("ok = %v, want true", envelope["ok"])
+	}
+	data, ok := envelope["data"].(map[string]any)
+	if !ok {
+		t.Fatalf("data = %v, want an object", envelope["data"])
+	}
+	if _, present := data["commands"]; !present {
+		t.Fatalf("data = %v, want the command surface", data)
+	}
+}
+
+func TestJSONHelpFlagDescribesTheCommand(t *testing.T) {
+	code, stdout, stderr := run(t, "list", "--json", "--help")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatalf("stdout is not an envelope: %v", err)
+	}
+	if envelope["command"] != "list" {
+		t.Fatalf("command = %v, want %q", envelope["command"], "list")
+	}
+	data, ok := envelope["data"].(map[string]any)
+	if !ok {
+		t.Fatalf("data = %v, want an object", envelope["data"])
+	}
+	if data["path"] != "libra-skill list" {
+		t.Fatalf("path = %v, want %q", data["path"], "libra-skill list")
+	}
+}
+
+func TestJSONHelpCommandDescribesTheCommand(t *testing.T) {
+	code, stdout, stderr := run(t, "--json", "help", "show")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatalf("stdout is not an envelope: %v", err)
+	}
+	if envelope["command"] != "show" {
+		t.Fatalf("command = %v, want %q", envelope["command"], "show")
+	}
+}
+
+func TestJSONHelpCommandRejectsAnUnknownCommand(t *testing.T) {
+	code, _, stderr := run(t, "--json", "help", "nope")
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3", code)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(stderr), &envelope); err != nil {
+		t.Fatalf("stderr is not an envelope: %v", err)
+	}
+	if envelope["ok"] != false {
+		t.Fatalf("ok = %v, want false", envelope["ok"])
+	}
+}
+
+func TestHelpFlagPrintsTextWithoutJSON(t *testing.T) {
+	code, stdout, _ := run(t, "--help")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if !strings.Contains(stdout, "Usage:") {
+		t.Fatalf("stdout = %q, want the usage text", stdout)
+	}
+}
+
+func TestArgumentsAfterTheSeparatorAreNotCLIFlags(t *testing.T) {
+	// A script's own arguments must not be read as the CLI's flags.
+	code, stdout, stderr := run(t, "script", "my-skill", "parse-log", "--", "--version")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if strings.Contains(stdout, "libra-skill dev") {
+		t.Fatalf("stdout = %q, want the script's arguments left alone", stdout)
+	}
+	if !strings.Contains(stderr, "not implemented") {
+		t.Fatalf("stderr = %q, want the script command to run", stderr)
+	}
+}
+
+func TestJSONEqualsFormIsRecognized(t *testing.T) {
+	code, _, stderr := run(t, "--json=true", "nope")
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(stderr), &envelope); err != nil {
+		t.Fatalf("stderr is not an envelope: %v", err)
+	}
+	if envelope["command"] != "nope" {
+		t.Fatalf("command = %v, want %q", envelope["command"], "nope")
+	}
+}
+
+func TestGlobalValueFlagsMatchTheRootCommand(t *testing.T) {
+	// The raw scan steps over the value of a flag it does not know, so the
+	// two lists have to agree.
+	cmd := NewRootCmd()
+	derived := valueTakingFlags(cmd)
+	if len(derived) != len(globalValueFlags) {
+		t.Fatalf("value flags = %v, want %v", derived, globalValueFlags)
+	}
+	for name := range globalValueFlags {
+		if !derived[name] {
+			t.Fatalf("value flags = %v, want %q among them", derived, name)
+		}
+	}
+}
+
 func TestLeafRejectsExtraArguments(t *testing.T) {
 	code, _, stderr := run(t, "list", "extra")
 	if code != 2 {

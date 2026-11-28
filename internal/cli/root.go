@@ -12,6 +12,7 @@ package cli
 
 import (
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -109,6 +110,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if request.version {
 		return writeVersion(request.json, stdout, stderr)
 	}
+	if request.help && request.json {
+		return writeHelp(cmd, opts, args, stdout, stderr)
+	}
 
 	err := cmd.Execute()
 	if err == nil {
@@ -128,9 +132,19 @@ type request struct {
 	json bool
 	// version says the caller asked for the build identity.
 	version bool
-	// command is the first positional argument: the command that was run,
-	// or the command that was meant to be run.
-	command string
+	// help says the caller asked for help.
+	help bool
+	// positionals are the arguments that are not flags.
+	positionals []string
+}
+
+// command returns the name of the command the caller asked for: the first
+// positional argument.
+func (r request) command() string {
+	if len(r.positionals) == 0 {
+		return ""
+	}
+	return r.positionals[0]
 }
 
 // commandName returns the name to report for a failure.
@@ -140,11 +154,17 @@ type request struct {
 // for, because an envelope that says nothing about what failed is of little
 // use to a caller.
 func (r request) commandName(cmd *cobra.Command) string {
-	if r.command != "" {
-		return r.command
+	if name := r.command(); name != "" {
+		return name
 	}
 	return cmd.Root().Name()
 }
+
+// globalValueFlags are the root command's flags that consume a value.
+//
+// The scan reads the raw argument list before Cobra parses it, so it has to
+// know which flags take a value in order to step over their arguments.
+var globalValueFlags = map[string]bool{"root": true, "registry": true}
 
 // scanArgs reads the global flags and the intended command out of a raw
 // argument list.
@@ -153,26 +173,72 @@ func (r request) commandName(cmd *cobra.Command) string {
 // parsed anything: by then the answer is already known, and reading it here
 // is the only way to report it.
 func scanArgs(cmd *cobra.Command, args []string) request {
-	scan := request{}
-	valueFlags := valueTakingFlags(cmd)
+	return scan(args, valueTakingFlags(cmd))
+}
+
+// scan reads the global flags and the positionals out of a raw argument
+// list.
+//
+// The scan follows the conventions Cobra follows: a boolean flag may be
+// written as --flag or --flag=value, a flag that takes a value consumes the
+// argument after it, and everything after the -- separator belongs to the
+// command rather than to the CLI. That last rule is what keeps a script's
+// own arguments from being read as the CLI's flags.
+func scan(args []string, valueFlags map[string]bool) request {
+	scanned := request{}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
-		case arg == "--json":
-			scan.json = true
-		case arg == "--version":
-			scan.version = true
-		case strings.HasPrefix(arg, "-"):
-			if valueFlags[flagName(arg)] && !strings.Contains(arg, "=") {
+		case arg == "--":
+			// Everything after the separator belongs to the command.
+			scanned.positionals = append(scanned.positionals, args[i+1:]...)
+			return scanned
+		case strings.HasPrefix(arg, "--"):
+			name, value, hasValue := strings.Cut(arg[2:], "=")
+			scanned.setFlag(name, value, hasValue)
+			if !hasValue && valueFlags[name] {
 				i++
 			}
-		default:
-			if scan.command == "" {
-				scan.command = arg
+		case len(arg) > 1 && strings.HasPrefix(arg, "-"):
+			// A short flag. Only the help flag has one.
+			if strings.Contains(arg, "h") {
+				scanned.help = true
 			}
+		default:
+			scanned.positionals = append(scanned.positionals, arg)
 		}
 	}
-	return scan
+	return scanned
+}
+
+// setFlag records a global flag the caller wrote.
+//
+// A boolean flag's value is read the way the flag package reads it, so that
+// --json=0 means false here as well as there.
+func (r *request) setFlag(name string, value string, hasValue bool) {
+	switch name {
+	case "json":
+		r.json = boolFlagValue(value, hasValue)
+	case "version":
+		r.version = boolFlagValue(value, hasValue)
+	case "help":
+		r.help = boolFlagValue(value, hasValue)
+	}
+}
+
+// boolFlagValue reads a boolean flag's value.
+//
+// A flag written without a value is true. A value the flag package would
+// refuse is false: the flag's own parse error is reported separately.
+func boolFlagValue(value string, hasValue bool) bool {
+	if !hasValue {
+		return true
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false
+	}
+	return parsed
 }
 
 // valueTakingFlags returns the names of the flags that consume a value.
@@ -184,15 +250,6 @@ func valueTakingFlags(cmd *cobra.Command) map[string]bool {
 		}
 	})
 	return names
-}
-
-// flagName returns the long name of a flag token.
-func flagName(arg string) string {
-	name := strings.TrimLeft(arg, "-")
-	if index := strings.Index(name, "="); index >= 0 {
-		name = name[:index]
-	}
-	return name
 }
 
 // resolve selects the storage locations before any command does work.

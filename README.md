@@ -41,7 +41,10 @@ The suite has three layers beyond the ordinary unit tests.
 - a reply is always a well-formed envelope with the versioned key set, and the text rendering is never mistakable for one;
 - exactly the three control-flow edge kinds move a workflow cursor, and every kind is valid exactly when it is one of its defined values;
 - a skill's directory stays inside the skills directory for every name the store accepts;
-- no argument vector can make the CLI answer outside the exit taxonomy, print a failure on stdout, or return an envelope that does not name the command that failed.
+- no argument vector can make the CLI answer outside the exit taxonomy, print a failure on stdout, or return an envelope that does not name the command that failed;
+- an argument after the `--` separator belongs to the command rather than to the CLI, so a script's own `--version` is never read as the CLI's.
+
+A `--json` invocation always answers with an envelope, help included: `--json --help` returns the description of the command it is about, as data rather than as a page of text.
 
 **Fuzz tests** (`internal/*/fuzz_test.go`) are native Go fuzz targets. `go test` replays their seed corpus — including the regression seeds under `testdata/fuzz/` — and `make fuzz` runs each target against the fuzzer's generated corpus:
 
