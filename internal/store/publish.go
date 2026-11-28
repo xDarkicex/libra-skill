@@ -639,6 +639,21 @@ func stageOneResource(dir string, dr model.DraftResource) (model.Resource, []byt
 	return res, data, nil
 }
 
+// ComputePublishedContentHash recomputes the canonical package content hash
+// directly from the database records visible at lsn so integrity verification
+// detects tampering of nodes, edges, resources, dependencies, or collections.
+func (s *Store) ComputePublishedContentHash(ctx context.Context, lsn uint64) (string, error) {
+	snap, err := s.SnapshotDraftAtLSN(ctx, lsn)
+	if err != nil {
+		return "", err
+	}
+	resources := make([]model.Resource, len(snap.Resources))
+	for i, dr := range snap.Resources {
+		resources[i] = dr.Resource
+	}
+	return computeContentHash(snap, resources)
+}
+
 func computeContentHash(draft *model.Draft, resources []model.Resource) (string, error) {
 	canonical := struct {
 		Name          string                `json:"name"`
@@ -664,14 +679,14 @@ func computeContentHash(draft *model.Draft, resources []model.Resource) (string,
 		Triggers:      draft.Skill.Triggers,
 		Mode:          draft.Skill.Mode,
 		MaxSteps:      draft.Skill.MaxSteps,
-		RequiredTools: draft.Skill.RequiredTools,
+		RequiredTools: nonNilStrings(draft.Skill.RequiredTools),
 		OutputSchema:  draft.Skill.OutputSchema,
-		CleanupPolicy: draft.Skill.CleanupPolicy,
-		Nodes:         sortedNodes(draft.Nodes),
+		CleanupPolicy: nonNilCleanup(draft.Skill.CleanupPolicy),
+		Nodes:         canonicalNodes(draft.Nodes),
 		Edges:         sortedEdgesCopy(draft.Edges),
-		Resources:     sortedResources(resources),
+		Resources:     canonicalResources(resources),
 		Dependencies:  sortedDeps(draft.Dependencies),
-		Collections:   draft.Collections,
+		Collections:   canonicalCollections(draft.Collections),
 	}
 	raw, err := json.Marshal(canonical)
 	if err != nil {
@@ -681,21 +696,68 @@ func computeContentHash(draft *model.Draft, resources []model.Resource) (string,
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
-func sortedNodes(in []model.Node) []model.Node {
-	out := append([]model.Node(nil), in...)
+func canonicalNodes(in []model.Node) []model.Node {
+	out := make([]model.Node, len(in))
+	for i, n := range in {
+		n.Revision = 0
+		n.Tools = nonNilStrings(n.Tools)
+		n.Scripts = nonNilStrings(n.Scripts)
+		n.References = nonNilStrings(n.References)
+		n.Assets = nonNilStrings(n.Assets)
+		if n.Fewshot == nil {
+			n.Fewshot = []model.Example{}
+		}
+		out[i] = n
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+func canonicalResources(in []model.Resource) []model.Resource {
+	out := make([]model.Resource, len(in))
+	for i, r := range in {
+		r.Tags = nonNilStrings(r.Tags)
+		out[i] = r
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func canonicalCollections(in []model.Collection) []model.Collection {
+	out := make([]model.Collection, 0, len(in))
+	for _, c := range in {
+		if len(c.Records) == 0 {
+			continue
+		}
+		recs := append([]map[string]any(nil), c.Records...)
+		sort.Slice(recs, func(i, j int) bool {
+			a, _ := recs[i]["id"].(string)
+			b, _ := recs[j]["id"].(string)
+			return a < b
+		})
+		out = append(out, model.Collection{Name: c.Name, Schema: c.Schema, Records: recs})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func nonNilStrings(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
+}
+
+func nonNilCleanup(in []model.CleanupAction) []model.CleanupAction {
+	if in == nil {
+		return []model.CleanupAction{}
+	}
+	return in
 }
 
 func sortedEdgesCopy(in []model.Edge) []model.Edge {
 	out := append([]model.Edge(nil), in...)
 	sortEdges(out)
-	return out
-}
-
-func sortedResources(in []model.Resource) []model.Resource {
-	out := append([]model.Resource(nil), in...)
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 

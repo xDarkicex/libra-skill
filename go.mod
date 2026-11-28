@@ -5,6 +5,7 @@ go 1.25.7
 require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
+	github.com/xDarkicex/lexer v0.1.12
 	github.com/xDarkicex/libravdb v1.6.20
 	golang.org/x/mod v0.37.0
 )
@@ -21,7 +22,6 @@ require (
 	github.com/prometheus/common v0.44.0 // indirect
 	github.com/prometheus/procfs v0.11.1 // indirect
 	github.com/xDarkicex/apexJSON/v2 v2.0.4 // indirect
-	github.com/xDarkicex/lexer v0.1.12 // indirect
 	github.com/xDarkicex/memory v1.2.9 // indirect
 	golang.org/x/sync v0.21.0 // indirect
 	golang.org/x/sys v0.46.0 // indirect

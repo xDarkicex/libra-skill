@@ -291,7 +291,7 @@ var commandSurface = []commandSpec{
 	{name: "context", short: "Hydrate bounded context for a skill", flags: []flagSpec{
 		{name: "skill", usage: "the skill to hydrate", kind: flagString, required: true},
 		{name: "query", usage: "the text to hydrate against", kind: flagString},
-		{name: "max-bytes", usage: "the byte budget for the hydration", kind: flagInt},
+		{name: "max-bytes", usage: "the byte budget for the hydration", kind: flagInt, def: "65536"},
 		{name: "session", usage: "hydrate within a session's pinned revision", kind: flagString},
 	}},
 	{name: "query", use: "query <skill>", short: "Query a skill's relational knowledge", args: []argSpec{argSkill}, flags: []flagSpec{
