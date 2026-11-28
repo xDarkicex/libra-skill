@@ -1,60 +1,109 @@
-# libra-skill
+<div align="center">
 
-**Stop stuffing 30 `SKILL.md` files into your agent's context window.**
+# 🧠 libra-skill
 
-`libra-skill` is a fast, zero-daemon Go CLI that turns AI agent skills into **versioned, queryable packages of procedural knowledge, relational data, immutable resources, and optional durable workflows** — backed by [`libraVDB`](../libraVDB).
+### Git-grade versioning for AI agent skills.
 
-[![Go](https://img.shields.io/badge/Go-1.25.7+-00ADD8?logo=go&logoColor=white)](#build--install)
-[![Protocol](https://img.shields.io/badge/CLI_Protocol-v1_JSON-2ea44f)](#machine-protocol--exit-codes)
-[![Architecture](https://img.shields.io/badge/Runtime-Zero_Daemon_%7C_Zero_LLM-blueviolet)](#honest-boundaries--non-goals)
-[![Tests](https://img.shields.io/badge/Tests-Layers_1--4_%2B_-race-brightgreen)](#testing-verification--benchmarks)
+**Stop stuffing 30 `SKILL.md` files into your agent's context window.**<br/>
+Route to the right skill without opening a database, pull only the section you need,<br/>
+query reference tables with SQL, and run workflows that survive context compaction.
 
-The host agent (Claude Code, OpenAI Codex, Cursor, Antigravity, or your own loop) owns reasoning and tool use. `libra-skill` owns **zero-DB-open progressive routing, bounded context hydration, read-only SQL knowledge tables, content-addressed script trust, crash-safe publishing, and multi-process-safe workflow sessions**.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Go](https://img.shields.io/badge/Go-1.25.7+-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![Protocol](https://img.shields.io/badge/protocol-v1_JSON-2ea44f)](#-built-for-agents-to-call)
+[![Zero LLM](https://img.shields.io/badge/LLM_calls-zero-blueviolet)](#-what-it-is-not)
+[![Zero daemon](https://img.shields.io/badge/daemon-none-lightgrey)](#-what-it-is-not)
+[![SKILL.md compatible](https://img.shields.io/badge/SKILL.md-compatible-orange)](#-bring-your-existing-skills)
 
----
+**Works with** Claude Code · OpenAI Codex · Cursor · Antigravity · any agent that can run a shell command
 
-## Why `libra-skill` Exists
+[Quickstart](#-quickstart) · [Why](#-the-problem) · [Features](#-features) · [Examples](#-see-it-work) · [Compare](#-how-it-compares) · [Roadmap](#-roadmap) · [Spec](SPEC.md)
 
-Plain `SKILL.md` folders are great for getting started, until you scale past a handful of skills:
-- **Context bloat:** Loading dozens of skill files and giant reference docs eats your token budget before work even begins.
-- **Mutable live edits:** Editing a Markdown file or helper script on disk silently mutates in-flight agent runs — and never invalidates prior script approvals.
-- **Unqueryable prose:** Agents end up grepping 1,500-line Markdown tables instead of running a structured query.
-- **Amnesia on compaction:** Long multi-step workflows lose track of where they were when context compacts or handoffs happen across subagents.
-
-Heavy Python/.NET orchestrators (LangGraph, CrewAI, Semantic Kernel) solve state, but force you to embed your agent inside their runtime.
-
-**`libra-skill` bridges the gap:** database-grade determinism and versioning in a single static Go CLI that works with *any* host agent.
-
-| Capability | Static `SKILL.md` Folders | Heavy Agent Frameworks | `libra-skill` |
-| --- | :---: | :---: | :---: |
-| **Works with any host agent (Claude, Codex, Cursor, custom)** | Yes | No (owns the LLM loop) | **Yes** (single Go CLI + `--json`) |
-| **Zero-DB-open 3-tier routing (`glob`/`regex` + lexical IDF)** | Host-dependent | Manual | **Yes** (`registry.json`, ~0.2ms) |
-| **Draft / published isolation** | No (live files) | Code deploy only | **Yes** (`draft.json` vs `.libravdb`) |
-| **Immutable LSN pinning & time-travel (`export --revision`)** | No | State only | **Yes** (`AS OF LSN` + `objects/sha256`) |
-| **Queryable relational knowledge tables + read-only SQL** | No | External DB required | **Yes** (`user_<name>` + SQL guard) |
-| **Versioned FTS & byte-bounded section/line slicing** | Whole-file reads | External RAG required | **Yes** (`--section`, `--lines`, `--max-bytes`) |
-| **Multi-process-safe durable sessions (`flock`, `fork`/`join`)** | No | In-process only | **Yes** (per-session lock + `--request-id`) |
-| **SHA-256 content-addressed script trust** | No | No | **Yes** (`trust.json` auto-invalidates edits) |
-| **`agentskills.io` (`SKILL.md`) import & shim export** | Native | No | **Yes** (`ingest` + `shim`) |
+</div>
 
 ---
 
-## See It in Action (60-Second Walkthrough)
+## 🔥 The problem
 
-### 1. Define a skill declaratively (`skill.yaml`) or import an existing `SKILL.md` folder
+`SKILL.md` folders are a great start. Then you hit 20 skills and things break down:
+
+| Pain | What actually happens |
+| --- | --- |
+| 🎈 **Context bloat** | Every skill and reference doc competes for tokens before the agent does any work. |
+| ✏️ **Live edits leak** | Edit a skill mid-run and the agent reads the new version halfway through. |
+| 🔓 **Silent script swaps** | Someone changes `scripts/deploy.sh`. Nothing notices. It still runs. |
+| 🔍 **Grep as a database** | Agents grep 1,500-line Markdown tables instead of querying them. |
+| 🫥 **Amnesia** | Context compacts mid-workflow and the agent guesses which step it was on. |
+
+## ✨ The fix
+
+`libra-skill` is a single Go binary that stores each skill as a **versioned database**. Your agent calls it like any other CLI and gets back strict JSON.
+
+```text
+ agent: "audit my postgres migration for lock contention"
+   │
+   ├─▶ libra-skill match   → ranks every skill from a JSON cache (no DB opened)
+   ├─▶ libra-skill query   → SELECT … FROM lock_rules  (read-only, pinned to a revision)
+   ├─▶ libra-skill start   → pins skill revision + resource hashes for this run
+   ├─▶ libra-skill next    → validates the step result, advances the workflow
+   ├─▶ libra-skill script  → runs a helper only if its SHA-256 is trusted
+   └─▶ libra-skill finish  → verifies the deliverable, runs typed cleanup
+```
+
+The agent keeps doing the reasoning. `libra-skill` keeps the knowledge, the versions, and the state.
+
+---
+
+## 🚀 Quickstart
+
+> [!NOTE]
+> `libra-skill` builds against local checkouts of its sibling modules (`libraVDB`, `lexer`, `apexJSON`) via `replace` directives, so `go install …@latest` does not work yet. Clone the repos side by side:
+
+```sh
+mkdir xdarkicex && cd xdarkicex
+git clone https://github.com/xDarkicex/libra-skill
+git clone https://github.com/xDarkicex/libravdb libraVDB   # directory name must match go.mod
+git clone https://github.com/xDarkicex/lexer
+git clone https://github.com/xDarkicex/apexJSON
+
+cd libra-skill
+make build                       # → ./bin/libra-skill
+./bin/libra-skill init           # creates ~/.libra-skill and writes the agent instruction block
+```
+
+`init` adds a managed block to `CLAUDE.md` / `AGENTS.md` that teaches your agent how to discover and use skills. That's the whole integration.
+
+---
+
+## 🎬 See it work
+
+### 1. Bring your existing skills
+
+Already have Agent Skills folders? Import them as-is:
+
+```sh
+libra-skill ingest pr-reviewer ./skills/pr-reviewer --format agent-skill
+libra-skill commit pr-reviewer --base 0 --version 1.0.0
+```
+
+`SKILL.md` frontmatter becomes routing metadata, the body becomes an instruction node, and `scripts/`, `references/`, `assets/` become typed resources. Symlinks that point outside the folder are rejected.
+
+### 2. Or author something richer in `skill.yaml`
+
+<details>
+<summary><b>Show a full hybrid skill (workflow + SQL table + trusted script)</b></summary>
 
 ```yaml
 version: 1
 entry_node: inspect
 skill:
   name: db-migration-auditor
-  display_name: DB Migration Auditor
-  kind: hybrid                  # workflow | knowledge | hybrid
-  mode: read_only               # read_only | plan_first | autonomous | requires_human_approval
+  kind: hybrid                       # workflow | knowledge | hybrid
+  mode: read_only
   max_steps: 5
-  description: Audit PostgreSQL SQL migrations for lock contention and unsafe DDL
+  description: Audit PostgreSQL migrations for lock contention and unsafe DDL
   triggers:
-    glob: ["migrations/**/*.sql", "*.sql"]
+    glob: ["migrations/**/*.sql"]
     regex: ["(?i)alter\\s+table"]
   output_schema:
     type: object
@@ -65,42 +114,42 @@ nodes:
   - id: inspect
     kind: step
     title: Inspect DDL
-    instructions: Check migration DDL against lock_rules and run parse_ddl.sh.
+    instructions: Check each statement against lock_rules. Run parse_ddl.sh for structure.
     scripts: [parser]
   - id: report
     kind: step
-    title: Emit Report
-    instructions: Write report.json matching output_schema.
+    title: Emit report
+    instructions: Write report.json matching the output schema.
 edges:
-  - id: e1
-    from: inspect
-    to: report
-    kind: next
+  - { id: e1, from: inspect, to: report, kind: next }
 resources:
   - id: parser
     name: parse_ddl.sh
     kind: script
     source_path: scripts/parse_ddl.sh
     read_only: true
+  - id: locks
+    name: locks.md
+    kind: reference
+    source_path: references/locks.md
+    indexed: true                    # chunked for full-text search at commit
 collections:
   - name: lock_rules
     records:
-      - id: r1
-        statement: ALTER TABLE
-        lock: ACCESS EXCLUSIVE
-        blocks_reads: true
+      - { id: r1, statement: ALTER TABLE, lock: ACCESS EXCLUSIVE, blocks_reads: true }
+      - { id: r2, statement: CREATE INDEX, lock: SHARE, blocks_reads: false }
 ```
 
 ```sh
-# Import, validate (§7.3 DAG + schema + containment checks), and publish v1.0.0
-libra-skill ingest db-migration-auditor ./skill.yaml --format skill-yaml --json
-libra-skill commit db-migration-auditor --base 0 --version 1.0.0 --json
-
-# Or import any existing Agent Skills (agentskills.io) folder deterministically:
-libra-skill ingest my-guide ./path/to/skill-folder --format agent-skill --json
+libra-skill ingest db-migration-auditor ./skill.yaml
+libra-skill commit db-migration-auditor --base 0 --version 1.0.0
 ```
 
-### 2. Route with zero database opens
+`ingest` and `commit` both run the full validator: DAG shape, reachability, schemas, dependency cycles, resource existence.
+
+</details>
+
+### 3. Route without opening a database
 
 ```sh
 libra-skill match --intent "audit my postgres migration for lock contention" --json
@@ -114,184 +163,226 @@ libra-skill match --intent "audit my postgres migration for lock contention" --j
   "data": {
     "count": 1,
     "candidates": [
-      {
-        "skill_id": "5c2a8f...",
-        "name": "db-migration-auditor",
-        "kind": "hybrid",
-        "version": "1.0.0",
-        "score": 1.414,
-        "reason": "lexical",
-        "description": "Audit PostgreSQL SQL migrations for lock contention and unsafe DDL"
-      }
+      { "name": "db-migration-auditor", "kind": "hybrid", "version": "1.0.0",
+        "score": 1.414, "reason": "lexical" }
     ]
   }
 }
 ```
 
-### 3. Query relational knowledge or search versioned docs — no session required
+Tier 1 checks `glob` / `regex` / `always` triggers. Tier 2 scores the description with stemming + IDF. Tier 3 is your agent picking from a short list.
+
+### 4. Query knowledge instead of grepping it
 
 ```sh
-# Structured filter or bounded read-only SQL (automatically rewritten to AS OF LSN)
 libra-skill query db-migration-auditor \
-  --sql "SELECT id, statement, lock FROM lock_rules WHERE lock = 'ACCESS EXCLUSIVE'" --json
+  --sql "SELECT statement, lock FROM lock_rules WHERE blocks_reads = true" --json
 
-# Full-text search over nodes & chunked references, then slice only the section you need
 libra-skill search "ACCESS EXCLUSIVE" --skill db-migration-auditor --json
-libra-skill resource get db-migration-auditor locks-ref --mode section --section "Locks" --max-bytes 4096 --json
+libra-skill resource get db-migration-auditor locks --mode section --section "Locks" --max-bytes 4096
 ```
 
-### 4. Run an auditable, LSN-pinned workflow session
+SQL is single-statement `SELECT` only, restricted to the skill's own tables, and silently pinned to the published revision. Search hits come back with `section` and line numbers you can feed straight into `resource get`.
+
+### 5. Run a workflow that survives compaction
 
 ```sh
-# Start pins (skill_id, db_id, revision, lsn) + SemVer dependencies
-libra-skill start db-migration-auditor --json
+SID=$(libra-skill start db-migration-auditor --json | jq -r .session_id)
 
-# Advance with schema-validated results & idempotency keys
-libra-skill next db-migration-auditor --session <id> --from inspect \
-  --result '{"findings":1}' --request-id req-001 --json
+libra-skill next db-migration-auditor --session $SID --from inspect \
+  --result '{"findings":1}' --request-id step-1 --json
 
-# Explicitly approve script SHA-256 once, then run the pinned object bytes
-libra-skill trust db-migration-auditor parse_ddl.sh --json
-libra-skill script db-migration-auditor parse_ddl.sh --session <id> --json
+libra-skill trust  db-migration-auditor parse_ddl.sh          # approve this exact SHA-256
+libra-skill script db-migration-auditor parse_ddl.sh --session $SID
 
-# Context compacted? Reconstruct exact bounded state with zero chat history:
-libra-skill resume <id> --max-bytes 8192 --json
+libra-skill resume $SID --max-bytes 8192 --json               # 🧠 context lost? rebuild it.
 
-# Complete terminal node -> verify deliverable against OutputSchema -> run typed cleanup
-libra-skill next db-migration-auditor --session <id> --from report --result '{"done":true}' --json
-libra-skill verify --session <id> --artifact report.json --json
-libra-skill finish --session <id> --json
+libra-skill next   db-migration-auditor --session $SID --from report --result '{"done":true}'
+libra-skill verify --session $SID --artifact report.json      # checked against output_schema
+libra-skill finish --session $SID                             # runs typed cleanup
 ```
 
----
-
-## Core Capabilities
-
-- **Zero-DB-Open 3-Tier Routing (`match`):** Reads only `registry.json` (`flock` + content CAS). Evaluates Tier-1 deterministic triggers (`glob` with `**`, `regex`, `always`, `exclusive`) and Tier-2 lexical scoring (tokenization, English stemming, IDF), handing a bounded top-`k` JSON list to the host LLM for Tier-3 selection.
-- **Draft / Published Separation & Crash-Safe Publishing (`commit`):** Every authoring edit (`create`, `node`, `edge`, `resource`, `collection`, `dep`, `ingest`) writes pretty-printed `draft.json` under `draft.lock`. Publishing acquires `publish.lock -> draft.lock -> registry.lock`, hashes resources into `objects/sha256/`, extracts versioned `resource_chunks`, commits atomically via `libraVDB` `EpochTx`, and reconciles crashes via `publish.journal.json`.
-- **Relational Knowledge & Read-Only SQL Guard (`query`):** Declare typed `user_<name>` collections versioned at every publication LSN. `--sql` queries are tokenized via `../lexer`, restricted to single `SELECT` statements over allowlisted user collections and safe scalar/aggregate/FTS functions, rewritten to `AS OF LSN <lsn>`, and bounded by `--limit`, `--max-bytes`, and a 5s timeout.
-- **Bounded Selective Hydration (`context`, `resource get`, `search`):** Supports `metadata`, `path`, `content`, `range` (`--lines` / `--bytes`), and `section` modes using bounded streaming reads — never loading whole multi-megabyte files into memory to return a small slice.
-- **Durable Multi-Cursor Sessions (`start`, `next`, `resume`, `verify`, `finish`, `abort`):**
-  - Per-session `flock(LOCK_EX)` prevents lost updates across concurrent OS processes.
-  - `(skill_id, db_id, revision, lsn)` pinning detects deleted-and-recreated skills (exit `4`).
-  - Deterministic branch predicates (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `exists`), linked parent/child subskill sessions, and parallel `fork`/`join` barrier scheduling with deadlock validation.
-- **Content-Addressed Script Trust (`trust`, `untrust`, `script`):** `trust.json` keys approvals by `(skill_id, script_name, sha256)`. Any byte change automatically revokes trust (exit `5`). Runs with path/symlink containment, `read_only` mode gating, minimal env allowlist, and Unix process-group kill (`Setpgid` + `SIGKILL`) on timeout or 1 MiB output cap.
-- **Lossless Interchange & Host Integration (`ingest`, `export`, `agentdocs`, `shim`):** Canonical sorted `skill.yaml` (embedding pinned bytes as `content_base64`), deterministic `agent-skill` (`SKILL.md` + resource folders) import, managed `CLAUDE.md`/`AGENTS.md` instruction blocks, and single-skill `claude`/`codex` shims.
+Publish v2 halfway through? This session keeps reading v1. Retry a step with the same `--request-id`? You get the original result back, not a double advance.
 
 ---
 
-## Architecture
+## 🧩 Features
 
-```text
-Host Agent (Claude Code, Codex CLI, Cursor, Antigravity, custom loop)
-    │
-    │  libra-skill <command> --json   (protocol v1 envelope; 8-code exit taxonomy)
-    ▼
-┌────────────────────────────────────────────────────────────────────────────┐
-│                              libra-skill CLI                               │
-│  • Short-lived Go binary (opens at most 1 .libravdb concurrently)          │
-│  • Zero-DB-open discovery: list / index / match / sessions / capabilities  │
-│  • Single-DB reads & commits: query / search / context / commit / script   │
-└───────┬──────────────────────────┬──────────────────────────┬──────────────┘
-        │                          │                          │
-        ▼                          ▼                          ▼
- ~/.libra-skill/            ~/.libra-skill/            ~/.libra-skill/skills/<name>/
-  ├─ registry.json           ├─ sessions/               ├─ <name>.libravdb   (published LSN history)
-  ├─ registry.lock           │   ├─ <id>.json           ├─ draft.json / draft.lock
-  ├─ trust.json              │   └─ <id>.lock           ├─ publish.lock / publish.journal.json
-  └─ trust.lock              └─ scratch/<id>/           ├─ objects/sha256/<prefix>/<hash>
-                                                        └─ scripts/ references/ assets/
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### ⚡ Zero-DB-open routing
+`match`, `list`, and `index` read a single JSON cache. Glob, regex, `always` / `exclusive` triggers, then stemmed IDF scoring.
+
+### 🕰️ Versioned like a database
+Drafts live in `draft.json` and are invisible until `commit`. Every publish is an atomic transaction with crash recovery. Tags are immutable; `rollback` publishes a new revision instead of rewriting history.
+
+### 🗄️ SQL over your reference data
+Typed tables ship inside the skill. Query with `--where` JSON or read-only `SELECT`, always pinned to a revision.
+
+### 🔎 Search + surgical reads
+Full-text search over nodes and chunked docs. Read by `section`, `--lines`, or `--bytes`, capped by `--max-bytes`, streamed so large files never load whole.
+
+</td>
+<td width="50%" valign="top">
+
+### 📌 Pinned, concurrent sessions
+Sessions pin skill identity, revision, LSN, and dependency versions. Per-session file locks mean parallel agents can't clobber each other. Delete-and-recreate a skill and old sessions refuse to read the impostor.
+
+### 🔀 Branches, forks, joins
+Labelled branches with predicates (`eq`, `gt`, `in`, `exists`…), `on_failure` recovery edges, parallel `fork` / `join` with deadlock checks at validate time, and linked sub-skill sessions.
+
+### 🔐 Hash-pinned script trust
+Trust is keyed by `(skill_id, script, sha256)`. Change one byte and it stops running until re-approved. Timeouts kill the whole process group.
+
+### 📦 Portable both ways
+`export` any past revision to lossless `skill.yaml` (resource bytes included). `ingest` Agent Skills folders. `shim` back out to `SKILL.md` for hosts that want static files.
+
+</td>
+</tr>
+</table>
+
+---
+
+## 🤖 Built for agents to call
+
+Every command speaks the same envelope and the same exit codes, so an agent never has to parse prose.
+
+```json
+{ "protocol_version": "1", "command": "next", "ok": true,
+  "session_id": "sess_…", "session_revision": 2, "data": { … } }
 ```
 
-Project overlays (`<project>/.libra-skill/skills/<name>`) shadow global skills of the same name without leaking into other projects. `registry.json` is a derived cache that can be deleted and rebuilt at any time with `libra-skill reindex`.
+| Exit | Meaning | Exit | Meaning |
+| :-: | --- | :-: | --- |
+| `0` | ok (even zero matches) | `5` | refused — untrusted script, bad SQL, path escape |
+| `1` | failed — script exited non-zero | `6` | config — invalid YAML, DAG, schema, cycle |
+| `2` | usage | `7` | unreachable — lock timeout |
+| `3` | not found | `8` | indeterminate — script timeout, uncertain cleanup |
+| `4` | conflict — stale cursor, duplicate ID, base mismatch | | |
 
----
-
-## Build & Install
-
-Requires Go `1.25.7+` and the local sibling checkouts (`../libraVDB`, `../lexer`, `../apexJSON/v2`) declared in `go.mod` ([SPEC.md §16.1](SPEC.md#L627-L640)).
+Agents can discover the whole surface at runtime:
 
 ```sh
-make build
-./bin/libra-skill init --json
-./bin/libra-skill capabilities --json
-./bin/libra-skill schema commit --json
+libra-skill capabilities --json      # every command, flag, limit, and error kind
+libra-skill schema next --json       # JSON Schema for one command's input and output
 ```
 
 ---
 
-## Command Reference
+## 📊 How it compares
 
-Every command supports `--json`, `--root <path>`, `--registry <path>`, `--verbose`, `--quiet`, and `--help` (including `--json --help`).
+| | `SKILL.md` folders | Agent frameworks<br/><sub>LangGraph, CrewAI, SK</sub> | **libra-skill** |
+| --- | :-: | :-: | :-: |
+| Works with any host agent | ✅ | ❌ owns the loop | ✅ |
+| Lazy, tiered loading | ✅ | ➖ manual | ✅ |
+| Drafts isolated from live | ❌ | ➖ via deploys | ✅ |
+| Pin a run to an exact revision | ❌ | ➖ state only | ✅ |
+| SQL over skill data | ❌ | ➖ bring a DB | ✅ |
+| Section / line-range reads | ❌ | ➖ bring RAG | ✅ |
+| Multi-process-safe workflow state | ❌ | ➖ in-process | ✅ |
+| Script trust tied to content hash | ❌ | ❌ | ✅ |
+| Native IDE auto-injection | ✅ | ➖ | ➖ via `agentdocs` / `shim` |
+| Skill marketplace | ✅ Claude plugins | ✅ PyPI | ❌ not yet |
+| OS-level sandbox | ➖ host-dependent | ➖ | ❌ by design |
+
+---
+
+## 🏗️ How it works
+
+```mermaid
+flowchart LR
+    A["Host agent"] -- "libra-skill ... --json" --> C["libra-skill CLI"]
+    C -- "match / list / index" --> R[("registry.json")]
+    C -- "start / next / resume" --> S[("sessions/*.json + lock")]
+    C -- "query / search / commit" --> D[("skill.libravdb")]
+    C -- "script / resource get" --> O[("objects/sha256")]
+    D -. "derived cache" .-> R
+```
+
+- **One database per skill**, opened at most one at a time, never by a daemon.
+- **`registry.json` is a cache.** Delete it anytime; `reindex` rebuilds it from the databases.
+- **Project overlays** (`<repo>/.libra-skill/skills/`) shadow global skills without leaking into other projects.
+
+Full storage layout, schemas, and guarantees are in [`SPEC.md`](SPEC.md).
+
+---
+
+## 🙅 What it is not
+
+- **Not an agent.** No LLM calls, no API keys, no embeddings. Same input, same output.
+- **Not a daemon.** Short-lived process. Nothing to keep running.
+- **Not a sandbox.** Trusted scripts run with your user's permissions. You get hash pinning, path containment, an env allowlist, and process-group kill — not containers.
+- **Not a policy enforcer for your agent's own tools.** `mode`, `required_tools`, and `max_steps` are contracts handed to the host. `libra-skill` only enforces its own commands.
+
+---
+
+## 🧪 Quality bar
+
+```sh
+go test -race -count=1 ./...    # unit · integration · golden envelopes (exit 0–8) · multi-process races · E2E
+gocyclo -over 9 .               # every function stays under cyclomatic complexity 10
+make fuzz                        # native Go fuzzing of the CLI, envelope, and domain types
+go test -run=^$ -bench=. ./internal/cli
+```
+
+Benchmarks on an Apple M2: in-memory routing over 50 skills ≈ 0.2 ms, section hydration ≈ 0.2 ms, historical export ≈ 2 ms, full session start ≈ 8 ms (process-in-loop, includes DB open).
+
+---
+
+## 🗺️ Roadmap
+
+- [x] Versioned skills, drafts, crash-safe publish, tags, rollback
+- [x] Relational tables, read-only SQL, full-text search, bounded reads
+- [x] Pinned sessions, branches, `on_failure`, sub-skills, `resume`
+- [x] Parallel `fork` / `join`
+- [x] `SKILL.md` import, `skill.yaml` export, Claude / Codex shims
+- [ ] **`libra-skill mcp`** — thin stdio MCP server exposing `match`, `context`, `query`, `search`, `resource get`, `start`, `next`, `resume`, `verify`, `finish` for shell-less clients. No daemon, no new storage.
+- [ ] **`match --explain`** — show the glob / regex / token / IDF breakdown behind every match or miss
+- [ ] **`eval-match cases.yaml`** — zero-LLM CI tests that prompts and paths route to the right skills
+- [ ] **`install <url>`** — fetch remote `skill.yaml` or Agent Skills repos through the validated `ingest` path
+- [ ] `go install`-able releases without sibling checkouts
+
+---
+
+## 📚 Command cheat sheet
+
+<details>
+<summary><b>All commands</b></summary>
 
 | Group | Commands |
 | --- | --- |
-| **Discovery & routing** | `list`, `show`, `index`, `match`, `search`, `graph`, `status [--integrity]`, `verify-integrity`, `capabilities`, `schema <command>` |
-| **Lifecycle** | `init`, `create`, `update`, `delete [--force]`, `clone`, `ingest`, `export [--revision]`, `validate`, `commit`, `rollback`, `tag`, `history`, `reindex`, `gc` |
-| **Authoring CRUD** *(non-upsert, edits `draft.json`)* | `node list\|get\|add\|update\|remove`, `edge list\|add\|remove`, `resource list\|get\|add\|update\|remove\|bind\|unbind`, `collection list\|get\|add\|update\|remove`, `dep list\|add\|remove` |
-| **Execution & knowledge** | `start`, `next`, `context`, `query`, `script`, `verify`, `resume`, `finish`, `abort` |
-| **Sessions & trust** | `sessions list\|show\|abandon\|prune`, `trust`, `untrust` |
-| **Host integration** | `agentdocs sync\|status`, `shim --target claude\|codex` |
+| Discovery | `list` `show` `index` `match` `search` `graph` `status` `verify-integrity` `capabilities` `schema` |
+| Lifecycle | `init` `create` `update` `delete` `clone` `ingest` `export` `validate` `commit` `rollback` `tag` `history` `reindex` `gc` |
+| Authoring | `node` `edge` `resource` `collection` `dep` — each with `list` / `get` / `add` / `update` / `remove` (non-upsert) |
+| Execution | `start` `next` `context` `query` `script` `verify` `resume` `finish` `abort` |
+| Sessions & trust | `sessions list\|show\|abandon\|prune` `trust` `untrust` |
+| Host integration | `agentdocs sync\|status` `shim --target claude\|codex` |
+
+Global flags: `--json` `--root` `--registry` `--verbose` `--quiet` `--version` `--help`
+
+</details>
 
 ---
 
-## Machine Protocol & Exit Codes
+## 🤝 Contributing
 
-All `--json` responses use a strict protocol v1 envelope (`stdout` on success, `stderr` on failure). Agents can introspect every command's input/output JSON Schema via `capabilities --json` and `schema <command> --json`.
+Issues and PRs welcome. Before opening a PR:
 
-| Code | Kind | Meaning |
-| --- | --- | --- |
-| `0` | `ok` | Success (including zero matches on `match`) |
-| `1` | `failed` | Unclassified failure; trusted script exited non-zero (`data.exit_code` holds child exit code) |
-| `2` | `usage` | Unknown command, missing required arg/flag, invalid argument |
-| `3` | `notfound` | Missing skill, session, node, resource, collection, or revision |
-| `4` | `conflict` | `--from`/revision mismatch, duplicate ID on `add`, `--base` mismatch, recreated `db_id`, ambiguous branch |
-| `5` | `refused` | Untrusted or modified script, path/symlink escape, `read_only` violation, disallowed SQL |
-| `6` | `config` | Malformed YAML/JSON, unsupported format version, DAG/schema validation failure, dependency cycle |
-| `7` | `unreachable` | Lock acquisition timeout (`registry.lock`, `draft.lock`, `publish.lock`, `session.lock`) |
-| `8` | `indeterminate` | Retention expired, script timeout/output cap exceeded, or uncertain cleanup state |
+1. Read [`SPEC.md`](SPEC.md) — it's the contract.
+2. Keep every function under cyclomatic complexity 10 (`gocyclo -over 9 .` must print nothing).
+3. Add tests for new behavior and run `gofmt`, `go vet ./...`, and `go test -race ./...`.
 
----
+See [`AGENTS.md`](AGENTS.md) for the full rules (they apply to humans too).
 
-## Honest Boundaries & Non-Goals
+## 📄 License
 
-- **No LLM calls, no API keys, no vector/ANN:** `libra-skill` is 100% deterministic, local, and metadata-only.
-- **No daemon, no server:** Every invocation is a short-lived CLI process opening at most one `.libravdb` concurrently.
-- **Restricted script runner ≠ OS sandbox:** Declared scripts run with the user's OS privileges. `libra-skill` enforces explicit SHA-256 trust, declaration allowlisting, canonical path/symlink containment, `read_only` mode gating, minimal env allowlisting, and Unix process-group kill — not seccomp, Landlock, or containers.
-- **CLI-boundary enforcement only:** Per-node `Mode`, `RequiredTools`, and `MaxSteps` are declarative contracts emitted to the host agent; `libra-skill` cannot intercept the host agent's own native tool calls.
+[MIT](LICENSE) © 2026 xDarkicex
 
----
+<div align="center">
+<br/>
 
-## Testing, Verification & Benchmarks
+**If `libra-skill` saved your context window, a ⭐ helps other people find it.**
 
-All four test layers from [SPEC.md §17](SPEC.md#L669-L702) plus property tests, fuzz targets, and benchmarks pass with strict cyclomatic complexity enforcement (`CC < 10` on every function):
-
-```sh
-# Full test suite with race detector (Unit, Integration, Golden 0..8, Multi-process Concurrency, E2E)
-go test -race -count=1 ./...
-
-# Static analysis & complexity gate
-go vet ./...
-gocyclo -over 9 .
-
-# Benchmarks (Apple M2: match ~0.22ms, section hydration ~0.17ms, historical export ~2.0ms, session start ~7.8ms)
-go test -run=^$ -bench=. -benchtime=100ms ./internal/cli
-
-# Native Go fuzz targets
-make fuzz
-```
-
----
-
-## Roadmap
-
-All core specification phases (**P0–P3**, including parallel `fork`/`join` scheduling) are implemented and verified. Planned ecosystem extensions:
-
-- [ ] **Thin MCP Server Mode (`libra-skill mcp`):** Expose `match`, `context`, `query`, `search`, `resource get`, `start`, `next`, `resume`, `verify`, and `finish` over stdio MCP so shell-less and MCP-only clients can use `libra-skill` natively without changing storage or adding a background daemon.
-- [ ] **Routing Diagnostics (`match --explain`):** Deterministic breakdown of glob, regex, token, and IDF scores showing exactly why each skill matched or missed.
-- [ ] **Deterministic Trigger Eval Harness (`eval-match <cases.yaml>`):** Zero-LLM CI test runner asserting that representative prompts and file paths route to the expected skills without regressions.
-- [ ] **Remote Skill Install (`install <git-or-yaml-url>`):** Fetch external `skill.yaml` or `agent-skill` packages directly through the validated, containment-checked `ingest` pipeline.
-
----
-
-See [`SPEC.md`](SPEC.md) for the complete authoritative specification, storage schemas, and acceptance criteria.
+</div>
