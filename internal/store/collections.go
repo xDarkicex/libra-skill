@@ -36,7 +36,7 @@ func ensureUserCollections(ctx context.Context, st *Store, cols []model.Collecti
 
 func ensureOneUserCollection(ctx context.Context, st *Store, col model.Collection) error {
 	internalName := UserCollectionName(col.Name)
-	schema, indexed := buildUserLibraSchema(col.Schema)
+	schema, indexed := buildUserLibraSchema(col)
 	if existing, err := st.db.GetCollection(internalName); err == nil {
 		return verifyCollection(collectionDecl{name: internalName, schema: schema, indexed: indexed}, existing)
 	}
@@ -54,10 +54,14 @@ func ensureOneUserCollection(ctx context.Context, st *Store, col model.Collectio
 	return nil
 }
 
-func buildUserLibraSchema(s model.CollectionSchema) (libravdb.MetadataSchema, []string) {
+func buildUserLibraSchema(col model.Collection) (libravdb.MetadataSchema, []string) {
 	schema := libravdb.MetadataSchema{"id": libravdb.StringField}
 	var indexed []string
-	for name, field := range s.Fields {
+	if len(col.Schema.Fields) == 0 {
+		inferSchemaFromRecords(col.Records, schema)
+		return schema, nil
+	}
+	for name, field := range col.Schema.Fields {
 		schema[name] = mapFieldType(field.Type)
 		if field.Indexed {
 			indexed = append(indexed, name)
@@ -65,6 +69,38 @@ func buildUserLibraSchema(s model.CollectionSchema) (libravdb.MetadataSchema, []
 	}
 	sort.Strings(indexed)
 	return schema, indexed
+}
+
+func inferSchemaFromRecords(records []map[string]any, schema libravdb.MetadataSchema) {
+	for _, rec := range records {
+		for k, v := range rec {
+			if k == "id" || v == nil {
+				continue
+			}
+			if _, exists := schema[k]; exists {
+				continue
+			}
+			schema[k] = inferFieldType(v)
+		}
+	}
+}
+
+func inferFieldType(v any) libravdb.FieldType {
+	switch val := v.(type) {
+	case bool:
+		return libravdb.BoolField
+	case int, int64:
+		return libravdb.IntField
+	case float64:
+		if val == float64(int64(val)) {
+			return libravdb.IntField
+		}
+		return libravdb.FloatField
+	case map[string]any, []any:
+		return libravdb.JSONField
+	default:
+		return libravdb.StringField
+	}
 }
 
 func mapFieldType(t string) libravdb.FieldType {

@@ -278,3 +278,42 @@ func rowsContainID(rows []map[string]any, want string) bool {
 	}
 	return false
 }
+
+func TestSQLQueryInfersSchemaWhenCollectionSchemaOmitted(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	skillDir := filepath.Join(root, "skills", "infer-sql")
+	if _, err := CreateDraft(skillDir, "infer-sql", CreateOptions{
+		Kind:        model.SkillKnowledge,
+		Description: "Schema inference test",
+		Mode:        model.ModeReadOnly,
+	}); err != nil {
+		t.Fatalf("create draft: %v", err)
+	}
+	if _, err := UpdateDraft(skillDir, func(d *model.Draft) error {
+		d.Collections = []model.Collection{{
+			Name: "go_rules",
+			Records: []map[string]any{
+				{"id": "r1", "severity": "blocking", "blocks_merge": true},
+				{"id": "r2", "severity": "nit", "blocks_merge": false},
+			},
+		}}
+		return nil
+	}); err != nil {
+		t.Fatalf("update draft: %v", err)
+	}
+	pub, err := Publish(ctx, skillDir, registry.NewCache(root), "", PublishOptions{ExpectedBase: 0, Version: "1.0.0"})
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	st, err := OpenExisting(ctx, skillDir, "infer-sql")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+
+	res, err := st.QuerySQL(ctx, "SELECT id, severity FROM go_rules WHERE severity = 'blocking'", pub.Publication.LSN, 10, 65536)
+	if err != nil || res.Count != 1 || res.Rows[0]["id"] != "r1" {
+		t.Fatalf("inferred SQL query err=%v count=%d rows=%+v", err, res.Count, res.Rows)
+	}
+}
