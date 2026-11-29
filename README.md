@@ -173,17 +173,22 @@ libra-skill match --intent "audit my postgres migration for lock contention" --j
 
 Tier 1 checks `glob` / `regex` / `always` triggers. Tier 2 scores the description with stemming + IDF. Tier 3 is your agent picking from a short list.
 
-### 4. Query knowledge instead of grepping it
+### 4. Query knowledge & traverse the graph in one unified query
 
 ```sh
+# Relational SQL over the skill's own tables (automatically pinned AS OF LSN)
 libra-skill query db-migration-auditor \
   --sql "SELECT statement, lock FROM lock_rules WHERE blocks_reads = true" --json
+
+# Unified SQL + Cypher graph traversal + temporal LSN pinning in a single query
+libra-skill query db-migration-auditor \
+  --sql "SELECT tgt.id, tgt.title FROM nodes src JOIN MATCH (src)-[:next]->(tgt) WHERE src.id = 'inspect'" --json
 
 libra-skill search "ACCESS EXCLUSIVE" --skill db-migration-auditor --json
 libra-skill resource get db-migration-auditor locks --mode section --section "Locks" --max-bytes 4096
 ```
 
-Powered by `libraVDB`'s PostgreSQL-compatible SQL engine, `--sql` supports `JOIN`s across a skill's own collections, non-mutating `WITH` CTEs, `WHERE`, `IN`, `LIKE`, `GROUP BY`, `ORDER BY`, `LIMIT`, aggregates, JSON extraction, and FTS functions (`to_tsvector`, `websearch_to_tsquery`, `ts_rank`). `libra-skill`'s read-only guard restricts queries to single-statement `SELECT` over declared `user_*` collections and automatically rewrites every table reference to `AS OF LSN <resolved_lsn>` — see [`SPEC.md §8`](SPEC.md#8-relational-knowledge-collections--query) for the exact allowlist. Search hits come back with `section` and line numbers you can feed straight into `resource get`.
+Powered by `libraVDB`'s unified SQL + Cypher + Temporal engine, `--sql` supports `JOIN MATCH (...)` / `WHERE MATCH (...)` graph traversals over `nodes`, `JOIN`s across a skill's own collections, non-mutating `WITH` CTEs, `WHERE`, `IN`, `LIKE`, `GROUP BY`, `ORDER BY`, `LIMIT`, aggregates, JSON extraction, and FTS functions (`to_tsvector`, `websearch_to_tsquery`, `ts_rank`). `libra-skill`'s read-only guard restricts queries to single-statement `SELECT` over `nodes` and declared `user_*` collections and automatically rewrites every table reference to `AS OF LSN <resolved_lsn>` — see [`SPEC.md §8`](SPEC.md#8-relational-knowledge-collections--query) for the exact allowlist. Search hits come back with `section` and line numbers you can feed straight into `resource get`.
 
 ### 5. Run a workflow that survives compaction
 

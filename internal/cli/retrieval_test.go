@@ -33,7 +33,7 @@ func TestQuerySearchContextAndVerifyIntegrityCLI(t *testing.T) {
 	if qSQL["count"] != float64(1) {
 		t.Fatalf("sql query = %v", qSQL)
 	}
-	if code, _, _ := run(t, "query", "pg-kb", "--root", root, "--sql", "SELECT * FROM nodes", "--json"); code != 5 {
+	if code, _, _ := run(t, "query", "pg-kb", "--root", root, "--sql", "SELECT * FROM publications", "--json"); code != 5 {
 		t.Fatalf("system collection SQL exit code = %d, want 5", code)
 	}
 

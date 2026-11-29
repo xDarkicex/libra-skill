@@ -16,7 +16,6 @@ var (
 
 var systemCollections = map[string]bool{
 	CollectionSkill:          true,
-	CollectionNodes:          true,
 	CollectionEdges:          true,
 	CollectionResources:      true,
 	CollectionResourceChunks: true,
@@ -48,7 +47,7 @@ var nonFunctionKeywords = map[string]bool{
 	"NOT": true, "WHEN": true, "THEN": true, "ELSE": true, "FROM": true,
 	"WHERE": true, "ON": true, "USING": true, "GROUP": true, "ORDER": true,
 	"HAVING": true, "LIMIT": true, "SELECT": true, "WITH": true, "UNION": true,
-	"INTERSECT": true, "EXCEPT": true, "DISTINCT": true, "ALL": true,
+	"INTERSECT": true, "EXCEPT": true, "DISTINCT": true, "ALL": true, "MATCH": true,
 }
 
 type sqlTokKind int
@@ -240,7 +239,7 @@ func rewriteTableReferences(rawSQL string, tokens []sqlToken, allowed map[string
 		if i+1 >= len(tokens) {
 			break
 		}
-		rw, ok, err := checkNextTableToken(tokens[i+1], allowed, ctes, lsn)
+		rw, ok, err := checkNextTableToken(tokens, i, allowed, ctes, lsn)
 		if err != nil {
 			return "", err
 		}
@@ -282,35 +281,78 @@ func isFromClauseTerminator(tok sqlToken) bool {
 	return false
 }
 
-func checkNextTableToken(next sqlToken, allowed map[string]bool, ctes map[string]bool, lsn uint64) (tableRewrite, bool, error) {
+func checkNextTableToken(tokens []sqlToken, introIdx int, allowed map[string]bool, ctes map[string]bool, lsn uint64) (tableRewrite, bool, error) {
+	prev := tokens[introIdx]
+	next := tokens[introIdx+1]
 	if next.kind == tokSymbol && next.raw == "(" {
+		return tableRewrite{}, false, nil
+	}
+	if prev.upper == "JOIN" && next.kind == tokWord && next.upper == "MATCH" {
 		return tableRewrite{}, false, nil
 	}
 	if next.kind != tokWord {
 		return tableRewrite{}, false, fmt.Errorf("%w: invalid table reference %q", ErrSQLRefused, next.raw)
 	}
-	return resolveTableRewrite(next, allowed, ctes, lsn)
+	return resolveTableRewrite(tokens, introIdx+1, allowed, ctes, lsn)
 }
 
 func isTableIntroducer(tok sqlToken) bool {
 	return tok.kind == tokWord && (tok.upper == "FROM" || tok.upper == "JOIN")
 }
 
-func resolveTableRewrite(tok sqlToken, allowed map[string]bool, ctes map[string]bool, lsn uint64) (tableRewrite, bool, error) {
+func resolveTableRewrite(tokens []sqlToken, idx int, allowed map[string]bool, ctes map[string]bool, lsn uint64) (tableRewrite, bool, error) {
+	tok := tokens[idx]
 	name := strings.ToLower(strings.Trim(tok.raw, `"`))
 	if ctes[name] {
 		return tableRewrite{}, false, nil
 	}
+	target, err := resolveAllowedCollection(name, allowed)
+	if err != nil {
+		return tableRewrite{}, false, err
+	}
+	alias, end := consumeTableAlias(tokens, idx)
+	if alias != "" {
+		return tableRewrite{start: tok.start, end: end, replacement: fmt.Sprintf("%s %s AS OF LSN %d", target, alias, lsn)}, true, nil
+	}
+	return tableRewrite{start: tok.start, end: tok.end, replacement: fmt.Sprintf("%s AS OF LSN %d", target, lsn)}, true, nil
+}
+
+func resolveAllowedCollection(name string, allowed map[string]bool) (string, error) {
+	if name == CollectionNodes {
+		return CollectionNodes, nil
+	}
 	if systemCollections[name] {
-		return tableRewrite{}, false, fmt.Errorf("%w: internal collection %q cannot be queried via --sql", ErrSQLRefused, name)
+		return "", fmt.Errorf("%w: internal collection %q cannot be queried via --sql", ErrSQLRefused, name)
 	}
 	logical := strings.TrimPrefix(name, UserCollectionPrefix)
 	internal := UserCollectionName(logical)
 	if !allowed[internal] {
-		return tableRewrite{}, false, fmt.Errorf("%w: %q", ErrCollectionNotFound, name)
+		return "", fmt.Errorf("%w: %q", ErrCollectionNotFound, name)
 	}
-	replacement := fmt.Sprintf("%s AS OF LSN %d", internal, lsn)
-	return tableRewrite{start: tok.start, end: tok.end, replacement: replacement}, true, nil
+	return internal, nil
+}
+
+func consumeTableAlias(tokens []sqlToken, tableIdx int) (string, int) {
+	if tableIdx+1 >= len(tokens) {
+		return "", tokens[tableIdx].end
+	}
+	next := tokens[tableIdx+1]
+	if next.kind != tokWord || isAliasStopWord(next.upper) {
+		return "", tokens[tableIdx].end
+	}
+	if next.upper == "AS" && tableIdx+2 < len(tokens) && tokens[tableIdx+2].kind == tokWord {
+		return "AS " + tokens[tableIdx+2].raw, tokens[tableIdx+2].end
+	}
+	return next.raw, next.end
+}
+
+func isAliasStopWord(upper string) bool {
+	switch upper {
+	case "WHERE", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "ON", "USING",
+		"GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT", "FROM":
+		return true
+	}
+	return false
 }
 
 func applyRewrites(src string, rewrites []tableRewrite) string {
