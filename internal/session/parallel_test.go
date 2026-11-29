@@ -108,8 +108,18 @@ func assertBranchWaitsAndJoinActivates(t *testing.T, ctx context.Context, sStore
 	if err != nil {
 		t.Fatalf("branch_b next: %v", err)
 	}
-	if joinRes.Node == nil || joinRes.Node.ID != "sync" {
-		t.Fatalf("expected sync node activation, got %+v", joinRes)
+	assertJoinActivated(t, joinRes, "sync", "branch_a", "branch_b")
+}
+
+func assertJoinActivated(t *testing.T, res *NextResult, joinID string, preds ...string) {
+	t.Helper()
+	if res.Node == nil || res.Node.ID != joinID {
+		t.Fatalf("expected %s node activation, got %+v", joinID, res)
+	}
+	for _, p := range preds {
+		if res.JoinedResults[p] == nil {
+			t.Fatalf("expected joined_results[%q], got %+v", p, res.JoinedResults)
+		}
 	}
 }
 

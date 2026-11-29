@@ -8,6 +8,7 @@
 Route to the right skill without opening a database, pull only the section you need,<br/>
 query reference tables with SQL, and run workflows that survive context compaction.
 
+[![CI](https://github.com/xDarkicex/libra-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/xDarkicex/libra-skill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.25.7+-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![Protocol](https://img.shields.io/badge/protocol-v1_JSON-2ea44f)](#-built-for-agents-to-call)
@@ -56,19 +57,19 @@ The agent keeps doing the reasoning. `libra-skill` keeps the knowledge, the vers
 
 ## 🚀 Quickstart
 
-> [!NOTE]
-> `libra-skill` builds against local checkouts of its sibling modules (`libraVDB`, `lexer`, `apexJSON`) via `replace` directives, so `go install …@latest` does not work yet. Clone the repos side by side:
+Install in one command (Go 1.25.7+):
 
 ```sh
-mkdir xdarkicex && cd xdarkicex
-git clone https://github.com/xDarkicex/libra-skill
-git clone https://github.com/xDarkicex/libravdb libraVDB   # directory name must match go.mod
-git clone https://github.com/xDarkicex/lexer
-git clone https://github.com/xDarkicex/apexJSON
+go install github.com/xDarkicex/libra-skill/cmd/libra-skill@latest
+libra-skill init                 # creates ~/.libra-skill and writes the agent instruction block
+```
 
-cd libra-skill
+Or build from source:
+
+```sh
+git clone https://github.com/xDarkicex/libra-skill && cd libra-skill
 make build                       # → ./bin/libra-skill
-./bin/libra-skill init           # creates ~/.libra-skill and writes the agent instruction block
+./bin/libra-skill init
 ```
 
 `init` adds a managed block to `CLAUDE.md` / `AGENTS.md` that teaches your agent how to discover and use skills. That's the whole integration.
@@ -209,7 +210,7 @@ Publish v2 halfway through? This session keeps reading v1. Retry a step with the
 ```sh
 libra-skill next audit --session $SID --from fork1                     # activates [branch_a, branch_b] + combined resources
 libra-skill next audit --session $SID --from branch_a --result '{"a":1}'  # records node_results.branch_a → waiting_for_join: sync
-libra-skill next audit --session $SID --from branch_b --result '{"b":2}'  # records node_results.branch_b → activates sync
+libra-skill next audit --session $SID --from branch_b --result '{"b":2}'  # activates sync with joined_results: {branch_a, branch_b}
 ```
 
 If context compacts while both branches are in flight, `resume $SID --max-bytes 8192` returns the entire `active_nodes` frontier, all `node_results` recorded so far, and the combined bound resource descriptors for every active branch.
@@ -348,11 +349,11 @@ Benchmarks on an Apple M2: in-memory routing over 50 skills ≈ 0.2 ms, section 
 - [x] Pinned sessions, branches, `on_failure`, sub-skills, `resume`
 - [x] Parallel `fork` / `join`
 - [x] `SKILL.md` import, `skill.yaml` export, Claude / Codex shims
+- [x] Standalone `go install` (no sibling checkouts) + CI & GoReleaser release pipeline
 - [ ] **`libra-skill mcp`** — thin stdio MCP server exposing `match`, `context`, `query`, `search`, `resource get`, `start`, `next`, `resume`, `verify`, `finish` for shell-less clients. No daemon, no new storage.
 - [ ] **`match --explain`** — show the glob / regex / token / IDF breakdown behind every match or miss
 - [ ] **`eval-match cases.yaml`** — zero-LLM CI tests that prompts and paths route to the right skills
 - [ ] **`install <url>`** — fetch remote `skill.yaml` or Agent Skills repos through the validated `ingest` path
-- [ ] **Pre-built binaries (GoReleaser / GitHub Releases) & `go install`-able releases** — Homebrew / tarball installs and tagged sibling modules without local `replace` checkouts
 
 ---
 

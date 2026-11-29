@@ -157,3 +157,34 @@ func TestComputePublishedContentHashDetectsNodeTampering(t *testing.T) {
 		t.Fatal("recomputed hash failed to detect tampered node instructions")
 	}
 }
+
+func TestSQLGuardSupportsJoinsCTEsAndAggregates(t *testing.T) {
+	allowed := map[string]bool{"user_lock_rules": true, "user_remediations": true}
+	queries := []struct {
+		name string
+		sql  string
+		want string
+	}{
+		{
+			name: "multi_table_join_and_order",
+			sql:  "SELECT l.id, r.fix FROM lock_rules l JOIN remediations r ON l.id = r.rule_id WHERE l.lock IN ('ACCESS EXCLUSIVE', 'SHARE') AND l.statement LIKE 'ALTER%' ORDER BY l.id LIMIT 10",
+			want: "user_lock_rules AS OF LSN 42 l JOIN user_remediations AS OF LSN 42 r",
+		},
+		{
+			name: "with_cte_and_group_count",
+			sql:  "WITH blocking AS (SELECT lock, COUNT(*) AS cnt FROM lock_rules GROUP BY lock) SELECT lock, cnt FROM blocking ORDER BY cnt DESC",
+			want: "FROM user_lock_rules AS OF LSN 42 GROUP BY lock",
+		},
+	}
+	for _, tc := range queries {
+		t.Run(tc.name, func(t *testing.T) {
+			rewritten, err := ValidateAndRewriteSQL(tc.sql, allowed, 42)
+			if err != nil {
+				t.Fatalf("ValidateAndRewriteSQL(%s) failed: %v", tc.name, err)
+			}
+			if !strings.Contains(rewritten, tc.want) {
+				t.Fatalf("rewritten = %q, want substring %q", rewritten, tc.want)
+			}
+		})
+	}
+}

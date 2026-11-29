@@ -30,12 +30,3 @@ require (
 	golang.org/x/tools v0.47.0 // indirect
 	google.golang.org/protobuf v1.31.0 // indirect
 )
-
-// The sibling modules are replaced rather than fetched: a dependency's own
-// replace directives are ignored by the go command, so every module that
-// builds against the local working copies has to say so itself.
-replace github.com/xDarkicex/libravdb => ../libraVDB
-
-replace github.com/xDarkicex/lexer => ../lexer
-
-replace github.com/xDarkicex/apexJSON/v2 => ../apexJSON/v2

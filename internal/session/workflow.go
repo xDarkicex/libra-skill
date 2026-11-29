@@ -54,6 +54,7 @@ type NextResult struct {
 	Nodes          []model.Node     `json:"nodes,omitempty"`
 	ActiveNodes    []string         `json:"active_nodes,omitempty"`
 	WaitingForJoin string           `json:"waiting_for_join,omitempty"`
+	JoinedResults  map[string]any   `json:"joined_results,omitempty"`
 	Resources      []model.Resource `json:"resources,omitempty"`
 	StepCount      int              `json:"step_count"`
 	MaxSteps       int              `json:"max_steps"`

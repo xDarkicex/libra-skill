@@ -635,17 +635,9 @@ All implementation-level guarantees have been verified directly against `../libr
 ### 16.1 Module & dependencies
 
 - **Module:** `github.com/xDarkicex/libra-skill`
-- **Go version:** `1.25.7` (matching `../libraVDB/go.mod`)
+- **Go version:** `1.25.7` (matching `libraVDB v1.6.20`)
 - **CLI framework:** `github.com/spf13/cobra`
-- **Required local sibling replaces** (all three mandatory because dependency `replace` directives are ignored by Go):
-
-```go
-require github.com/xDarkicex/libravdb v1.6.20
-
-replace github.com/xDarkicex/libravdb    => ../libraVDB
-replace github.com/xDarkicex/lexer       => ../lexer
-replace github.com/xDarkicex/apexJSON/v2 => ../apexJSON/v2
-```
+- **Core dependencies:** `github.com/xDarkicex/libravdb v1.6.20`, `github.com/xDarkicex/lexer v0.1.12`, `github.com/xDarkicex/apexJSON/v2 v2.0.4` (all fetched directly from published GitHub tags; no local `replace` directives required).
 
 ### 16.2 Go package layout (mirroring `../mneme`)
 

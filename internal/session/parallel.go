@@ -196,15 +196,29 @@ func advanceIntoJoin(sess *Session, snap *publishedSnapshot, edge model.Edge, jo
 		sess.Mode = joinNode.Mode
 	}
 	return &NextResult{
-		SessionID:   sess.SessionID,
-		Revision:    sess.Revision + 1,
-		Status:      sess.Status,
-		Node:        &joinNode,
-		ActiveNodes: sess.activeFrontier(),
-		Resources:   boundNodeResources(joinNode, snap.resources),
-		StepCount:   sess.StepCount,
-		MaxSteps:    sess.MaxSteps,
+		SessionID:     sess.SessionID,
+		Revision:      sess.Revision + 1,
+		Status:        sess.Status,
+		Node:          &joinNode,
+		ActiveNodes:   sess.activeFrontier(),
+		JoinedResults: collectJoinedResults(sess.NodeResults, required),
+		Resources:     boundNodeResources(joinNode, snap.resources),
+		StepCount:     sess.StepCount,
+		MaxSteps:      sess.MaxSteps,
 	}, nil
+}
+
+func collectJoinedResults(nodeResults map[string]any, required []string) map[string]any {
+	out := make(map[string]any, len(required))
+	for _, predID := range required {
+		if val, ok := nodeResults[predID]; ok {
+			out[predID] = val
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func waitAtJoinBarrier(sess *Session, joinID string, fromID string) *NextResult {
