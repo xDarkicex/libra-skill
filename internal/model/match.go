@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // MatchCandidate is one published skill projected for zero-DB-open routing (§10).
@@ -143,8 +144,9 @@ func rankWithIntent(pool []MatchCandidate, tier1 []tier1Hit, suppressed map[stri
 	qTokens := tokenizeLexical(intent)
 	// Small token vocabularies are cheaper to keep in slices than per-candidate maps.
 	docs := make([][]string, len(pool))
+	tok := &tokenizer{}
 	for i, c := range pool {
-		docs[i] = uniqueTokens(candidateTokens(c))
+		docs[i] = uniqueTokens(tok.candidateTokens(c))
 	}
 	idf := computeIDF(docs)
 	tier1ByName := make(map[string]tier1Hit, len(tier1))
@@ -342,12 +344,135 @@ func containsToken(tokens []string, target string) bool {
 	return false
 }
 
-func candidateTokens(c MatchCandidate) []string {
-	var parts []string
-	parts = append(parts, c.Name, c.DisplayName, c.Description)
-	parts = append(parts, c.Triggers.Regex...)
-	parts = append(parts, c.Triggers.Glob...)
-	return tokenizeLexical(strings.Join(parts, " "))
+// tokenizer scans candidate text into lexical tokens. It keeps one scratch
+// buffer for the token boundaries so that tokenizing a whole candidate pool
+// allocates the boundary buffer only once.
+type tokenizer struct {
+	bounds []int32
+}
+
+// candidateTokens collects the searchable tokens of a candidate.
+//
+// The fields are lowercased into a single buffer and scanned for token
+// boundaries instead of being joined and then tokenized. Joining allocated a
+// buffer per candidate, the lowercase allocated a second copy, the split
+// allocated a third slice and called a predicate closure once per rune, and
+// the field slice was grown twice per candidate. Together they were about 90%
+// of the allocations of tier-2 lexical ranking.
+func (t *tokenizer) candidateTokens(c MatchCandidate) []string {
+	text := t.lowerText(c)
+	t.bounds = tokenBounds(text, t.bounds[:0])
+	out := make([]string, 0, len(t.bounds)/2)
+	for i := 0; i+1 < len(t.bounds); i += 2 {
+		token := text[t.bounds[i]:t.bounds[i+1]]
+		if len(token) < 2 {
+			continue
+		}
+		out = append(out, stemEnglish(token))
+	}
+	return out
+}
+
+// lowerText returns the candidate's searchable text lowercased, with a space
+// after every field so that adjacent fields never form one token.
+func (t *tokenizer) lowerText(c MatchCandidate) string {
+	var sb strings.Builder
+	sb.Grow(candidateTextLenHint(c))
+	writeLowerField(&sb, c.Name)
+	writeLowerField(&sb, c.DisplayName)
+	writeLowerField(&sb, c.Description)
+	for _, pattern := range c.Triggers.Regex {
+		writeLowerField(&sb, pattern)
+	}
+	for _, pattern := range c.Triggers.Glob {
+		writeLowerField(&sb, pattern)
+	}
+	return sb.String()
+}
+
+// candidateTextLenHint returns a capacity hint for the lowercased text of a
+// candidate. It is exact for ASCII text; longer case mappings and invalid
+// UTF-8 bytes can expand, in which case the builder grows.
+func candidateTextLenHint(c MatchCandidate) int {
+	fields := 3 + len(c.Triggers.Regex) + len(c.Triggers.Glob)
+	n := len(c.Name) + len(c.DisplayName) + len(c.Description)
+	for _, pattern := range c.Triggers.Regex {
+		n += len(pattern)
+	}
+	for _, pattern := range c.Triggers.Glob {
+		n += len(pattern)
+	}
+	return n + fields
+}
+
+// writeLowerField writes the lowercased form of s to sb followed by a space.
+func writeLowerField(sb *strings.Builder, s string) {
+	writeLower(sb, s)
+	sb.WriteByte(' ')
+}
+
+// writeLower writes the lowercased form of s to sb. It matches
+// strings.ToLower byte for byte: ASCII bytes are folded in place and every
+// other rune is mapped with unicode.ToLower.
+func writeLower(sb *strings.Builder, s string) {
+	for i := 0; i < len(s); {
+		r := rune(s[i])
+		if r < utf8.RuneSelf {
+			if 'A' <= r && r <= 'Z' {
+				r += 'a' - 'A'
+			}
+			sb.WriteByte(byte(r))
+			i++
+			continue
+		}
+		decoded, size := utf8.DecodeRuneInString(s[i:])
+		sb.WriteRune(unicode.ToLower(decoded))
+		i += size
+	}
+}
+
+// tokenBounds appends the byte offsets of every maximal run of alphanumeric
+// runes in text to bounds. It mirrors strings.FieldsFunc over the same
+// separator rule.
+func tokenBounds(text string, bounds []int32) []int32 {
+	start := -1
+	for i := 0; i < len(text); {
+		r := rune(text[i])
+		size := 1
+		isToken := false
+		if r < utf8.RuneSelf {
+			isToken = isASCIITokenRune(byte(r))
+		} else {
+			r, size = utf8.DecodeRuneInString(text[i:])
+			isToken = isTokenRuneWide(r)
+		}
+		if isToken {
+			if start < 0 {
+				start = i
+			}
+		} else if start >= 0 {
+			bounds = append(bounds, int32(start), int32(i))
+			start = -1
+		}
+		i += size
+	}
+	if start >= 0 {
+		bounds = append(bounds, int32(start), int32(len(text)))
+	}
+	return bounds
+}
+
+// isASCIITokenRune reports whether an ASCII byte belongs to a lexical token.
+// The ASCII letters are A-Z and a-z and the ASCII digits are 0-9, which is
+// what unicode.IsLetter and unicode.IsDigit report for ASCII.
+func isASCIITokenRune(b byte) bool {
+	return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9'
+}
+
+// isTokenRuneWide classifies a rune outside ASCII. It is kept separate from
+// the ASCII path so that the common case stays small enough to inline.
+func isTokenRuneWide(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 func tokenizeLexical(s string) []string {
