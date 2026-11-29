@@ -182,7 +182,7 @@ libra-skill search "ACCESS EXCLUSIVE" --skill db-migration-auditor --json
 libra-skill resource get db-migration-auditor locks --mode section --section "Locks" --max-bytes 4096
 ```
 
-SQL is single-statement `SELECT` only, restricted to the skill's own tables, and silently pinned to the published revision. Search hits come back with `section` and line numbers you can feed straight into `resource get`.
+Powered by `libraVDB`'s PostgreSQL-compatible SQL engine, `--sql` supports `JOIN`s across a skill's own collections, non-mutating `WITH` CTEs, `WHERE`, `IN`, `LIKE`, `GROUP BY`, `ORDER BY`, `LIMIT`, aggregates, JSON extraction, and FTS functions (`to_tsvector`, `websearch_to_tsquery`, `ts_rank`). `libra-skill`'s read-only guard restricts queries to single-statement `SELECT` over declared `user_*` collections and automatically rewrites every table reference to `AS OF LSN <resolved_lsn>` — see [`SPEC.md §8`](SPEC.md#L391-L422) for the exact allowlist. Search hits come back with `section` and line numbers you can feed straight into `resource get`.
 
 ### 5. Run a workflow that survives compaction
 
@@ -203,6 +203,16 @@ libra-skill finish --session $SID                             # runs typed clean
 ```
 
 Publish v2 halfway through? This session keeps reading v1. Retry a step with the same `--request-id`? You get the original result back, not a double advance.
+
+**Parallel `fork` / `join` without state races:** When a `fork` node fans out to multiple branches, `session.active_nodes` tracks the full runnable frontier. Each branch calls `next --from <branch> --result '...'` under the per-session `flock`, writing its payload cleanly to `node_results[<branch>]` without overwriting siblings:
+
+```sh
+libra-skill next audit --session $SID --from fork1                     # activates [branch_a, branch_b] + combined resources
+libra-skill next audit --session $SID --from branch_a --result '{"a":1}'  # records node_results.branch_a → waiting_for_join: sync
+libra-skill next audit --session $SID --from branch_b --result '{"b":2}'  # records node_results.branch_b → activates sync
+```
+
+If context compacts while both branches are in flight, `resume $SID --max-bytes 8192` returns the entire `active_nodes` frontier, all `node_results` recorded so far, and the combined bound resource descriptors for every active branch.
 
 ---
 
@@ -342,7 +352,7 @@ Benchmarks on an Apple M2: in-memory routing over 50 skills ≈ 0.2 ms, section 
 - [ ] **`match --explain`** — show the glob / regex / token / IDF breakdown behind every match or miss
 - [ ] **`eval-match cases.yaml`** — zero-LLM CI tests that prompts and paths route to the right skills
 - [ ] **`install <url>`** — fetch remote `skill.yaml` or Agent Skills repos through the validated `ingest` path
-- [ ] `go install`-able releases without sibling checkouts
+- [ ] **Pre-built binaries (GoReleaser / GitHub Releases) & `go install`-able releases** — Homebrew / tarball installs and tagged sibling modules without local `replace` checkouts
 
 ---
 
