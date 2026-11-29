@@ -157,3 +157,32 @@ func TestResourceGetMissingSectionReturnsNotFoundExit3(t *testing.T) {
 		t.Fatalf("error.kind = %v, want notfound", errObj["kind"])
 	}
 }
+
+func TestCollectionRepeatableRecordFlags(t *testing.T) {
+	root := t.TempDir()
+	mustRunJSONData(t, "create", "multi-rec", "--root", root, "--kind", "knowledge", "--description", "Multi record test", "--json")
+
+	added := mustRunJSONData(t, "collection", "add", "multi-rec", "--root", root,
+		"--name", "rules",
+		"--record", `{"id":"r1","note":"a, b, c"}`,
+		"--record", `{"id":"r2","note":"x, y"}`,
+		"--json")
+	if len(added["records"].([]any)) != 2 {
+		t.Fatalf("collection add records = %v, want 2", added["records"])
+	}
+
+	updated := mustRunJSONData(t, "collection", "update", "multi-rec", "rules", "--root", root,
+		"--record", `{"id":"r3","note":"d"}`,
+		"--record", `{"id":"r4","note":"e"}`,
+		"--json")
+	if len(updated["records"].([]any)) != 4 {
+		t.Fatalf("collection update records = %v, want 4", updated["records"])
+	}
+
+	if code, _, _ := run(t, "collection", "update", "multi-rec", "rules", "--root", root,
+		"--record", `{"id":"r5"}`,
+		"--record", `{bad-json`,
+		"--json"); code != 2 {
+		t.Fatalf("invalid second --record exit code = %d, want 2", code)
+	}
+}

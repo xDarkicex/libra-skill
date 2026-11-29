@@ -46,9 +46,10 @@ type flagKind string
 
 // The flag value types.
 const (
-	flagString flagKind = "string"
-	flagBool   flagKind = "bool"
-	flagInt    flagKind = "int"
+	flagString      flagKind = "string"
+	flagStringArray flagKind = "string_array"
+	flagBool        flagKind = "bool"
+	flagInt         flagKind = "int"
 )
 
 // commandSpec describes one command in the CLI surface.
@@ -244,14 +245,14 @@ var commandSurface = []commandSpec{
 			{name: "add", short: "Add a collection to the draft", args: []argSpec{argSkill}, flags: []flagSpec{
 				{name: "name", usage: "the collection's name", kind: flagString, required: true},
 				{name: "schema", usage: "the collection's schema, as JSON", kind: flagString},
-				{name: "record", usage: "a record to add, as JSON", kind: flagString},
+				{name: "record", usage: "a record to add, as JSON (repeatable)", kind: flagStringArray},
 			}},
 			{name: "update", use: "update <skill> <collection>", short: "Update a collection in the draft", args: []argSpec{
 				argSkill,
 				{name: "collection", required: true, usage: "the collection's name"},
 			}, flags: []flagSpec{
 				{name: "schema", usage: "the collection's schema, as JSON", kind: flagString},
-				{name: "record", usage: "a record to add, as JSON", kind: flagString},
+				{name: "record", usage: "a record to add, as JSON (repeatable)", kind: flagStringArray},
 			}},
 			{name: "remove", use: "remove <skill> <collection>", short: "Remove a collection from the draft", args: []argSpec{
 				argSkill,
@@ -400,6 +401,8 @@ func registerFlags(cmd *cobra.Command, specs []flagSpec) {
 			cmd.Flags().BoolP(spec.name, spec.shorthand, spec.def == "true", spec.usage)
 		case flagInt:
 			cmd.Flags().IntP(spec.name, spec.shorthand, intFlagDefault(spec), spec.usage)
+		case flagStringArray:
+			cmd.Flags().StringArrayP(spec.name, spec.shorthand, nil, spec.usage)
 		default:
 			cmd.Flags().StringP(spec.name, spec.shorthand, spec.def, spec.usage)
 		}

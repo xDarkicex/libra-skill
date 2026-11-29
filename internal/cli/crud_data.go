@@ -490,13 +490,13 @@ func runCollectionGet(cmd *cobra.Command, opts *options, skillName string, colNa
 func runCollectionAdd(cmd *cobra.Command, opts *options, skillName string) error {
 	name, _ := cmd.Flags().GetString("name")
 	schemaRaw, _ := cmd.Flags().GetString("schema")
-	recordRaw, _ := cmd.Flags().GetString("record")
+	recordsRaw, _ := cmd.Flags().GetStringArray("record")
 
 	schema, err := parseCollectionSchemaJSON(schemaRaw)
 	if err != nil {
 		return err
 	}
-	records, err := parseOptionalRecord(recordRaw)
+	records, err := parseOptionalRecords(recordsRaw)
 	if err != nil {
 		return err
 	}
@@ -525,7 +525,7 @@ func runCollectionAdd(cmd *cobra.Command, opts *options, skillName string) error
 
 func runCollectionUpdate(cmd *cobra.Command, opts *options, skillName string, colName string) error {
 	schemaRaw, _ := cmd.Flags().GetString("schema")
-	recordRaw, _ := cmd.Flags().GetString("record")
+	recordsRaw, _ := cmd.Flags().GetStringArray("record")
 	dir, _, err := resolveSkillDir(opts, skillName)
 	if err != nil {
 		return err
@@ -534,7 +534,7 @@ func runCollectionUpdate(cmd *cobra.Command, opts *options, skillName string, co
 	_, err = store.UpdateDraft(dir, func(d *model.Draft) error {
 		for i := range d.Collections {
 			if d.Collections[i].Name == colName {
-				if err := applyCollectionUpdate(&d.Collections[i], cmd.Flags().Changed("schema"), schemaRaw, recordRaw); err != nil {
+				if err := applyCollectionUpdate(&d.Collections[i], cmd.Flags().Changed("schema"), schemaRaw, recordsRaw); err != nil {
 					return err
 				}
 				updated = d.Collections[i]
@@ -549,7 +549,7 @@ func runCollectionUpdate(cmd *cobra.Command, opts *options, skillName string, co
 	return writeOK(cmd, opts, "collection update", updated, fmt.Sprintf("updated collection %s", colName))
 }
 
-func applyCollectionUpdate(col *model.Collection, hasSchema bool, schemaRaw string, recordRaw string) error {
+func applyCollectionUpdate(col *model.Collection, hasSchema bool, schemaRaw string, recordsRaw []string) error {
 	if hasSchema {
 		s, err := parseCollectionSchemaJSON(schemaRaw)
 		if err != nil {
@@ -557,7 +557,7 @@ func applyCollectionUpdate(col *model.Collection, hasSchema bool, schemaRaw stri
 		}
 		col.Schema = s
 	}
-	recs, err := parseOptionalRecord(recordRaw)
+	recs, err := parseOptionalRecords(recordsRaw)
 	if err != nil {
 		return err
 	}
@@ -601,13 +601,17 @@ func parseCollectionSchemaJSON(raw string) (model.CollectionSchema, error) {
 	return model.CollectionSchema{Fields: direct}, nil
 }
 
-func parseOptionalRecord(raw string) ([]map[string]any, error) {
-	if strings.TrimSpace(raw) == "" {
-		return []map[string]any{}, nil
+func parseOptionalRecords(raws []string) ([]map[string]any, error) {
+	out := make([]map[string]any, 0, len(raws))
+	for _, raw := range raws {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+			return nil, errs.Usage("invalid --record JSON: %v", err)
+		}
+		out = append(out, rec)
 	}
-	var rec map[string]any
-	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
-		return nil, errs.Usage("invalid --record JSON: %v", err)
-	}
-	return []map[string]any{rec}, nil
+	return out, nil
 }
