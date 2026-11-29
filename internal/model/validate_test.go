@@ -277,3 +277,46 @@ func TestValidateDraftRejectsConditionalBranchIntoJoin(t *testing.T) {
 		t.Fatal("expected conditional branch edge into join to fail validation")
 	}
 }
+
+func TestValidateDraftCollectionNameAndDeterministicOrder(t *testing.T) {
+	for _, bad := range []string{"", "Tasks", "p; delete from skills", "bad name", "1starts_digit"} {
+		if ValidCollectionName(bad) {
+			t.Fatalf("ValidCollectionName(%q) = true, want false", bad)
+		}
+	}
+	if !ValidCollectionName("lock_rules_v2") {
+		t.Fatal("ValidCollectionName(lock_rules_v2) = false, want true")
+	}
+
+	d := &Draft{
+		Version:   DraftVersion,
+		EntryNode: "n1",
+		Skill: Skill{
+			Name:        "det-order",
+			Kind:        SkillWorkflow,
+			Description: "Deterministic issue ordering",
+			Mode:        ModeReadOnly,
+			MaxSteps:    5,
+		},
+		Nodes: []Node{
+			{ID: "n1", Kind: NodeStep, Title: "Entry"},
+			{ID: "z_orphan", Kind: NodeStep, Title: "Z"},
+			{ID: "a_orphan", Kind: NodeStep, Title: "A"},
+		},
+		Collections: []Collection{{
+			Name: "p; drop table",
+		}},
+	}
+	first := ValidateDraft(d, ValidateOptions{ExpectedName: "det-order"})
+	for i := 0; i < 10; i++ {
+		again := ValidateDraft(d, ValidateOptions{ExpectedName: "det-order"})
+		if len(again.Issues) != len(first.Issues) {
+			t.Fatalf("run %d issue count mismatch", i)
+		}
+		for j := range first.Issues {
+			if again.Issues[j] != first.Issues[j] {
+				t.Fatalf("nondeterministic validation issue order at %d: %+v vs %+v", j, again.Issues[j], first.Issues[j])
+			}
+		}
+	}
+}

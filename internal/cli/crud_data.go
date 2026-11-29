@@ -192,12 +192,23 @@ func parseResourceAddMeta(cmd *cobra.Command) (model.DraftResource, string, erro
 	if !kind.Valid() {
 		return model.DraftResource{}, "", errs.Usage("invalid resource --kind %q", kindStr)
 	}
+	if !validResourceFileName(name) {
+		return model.DraftResource{}, "", errs.Usage("invalid resource --name %q: must be a plain file name without path separators", name)
+	}
 	return model.DraftResource{
 		Resource: model.Resource{
 			ID: id, Name: name, Kind: kind, Description: desc,
 			MediaType: detectMediaType(name), Indexed: indexed, ReadOnly: readOnly,
 		},
 	}, srcPath, nil
+}
+
+func validResourceFileName(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" || trimmed == "." || trimmed == ".." {
+		return false
+	}
+	return !strings.ContainsAny(trimmed, `/\`)
 }
 
 func stageWorkingResourceFile(skillDir string, kind model.ResourceKind, name string, srcPath string) (string, int64, error) {
@@ -485,6 +496,9 @@ func runCollectionAdd(cmd *cobra.Command, opts *options, skillName string) error
 	records, err := parseOptionalRecord(recordRaw)
 	if err != nil {
 		return err
+	}
+	if !model.ValidCollectionName(name) {
+		return errs.Usage("invalid collection --name %q (must match ^[a-z][a-z0-9_]*$)", name)
 	}
 	col := model.Collection{Name: name, Schema: schema, Records: records}
 	dir, _, err := resolveSkillDir(opts, skillName)

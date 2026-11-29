@@ -317,3 +317,24 @@ func TestSQLQueryInfersSchemaWhenCollectionSchemaOmitted(t *testing.T) {
 		t.Fatalf("inferred SQL query err=%v count=%d rows=%+v", err, res.Count, res.Rows)
 	}
 }
+
+func TestSQLGuardRejectsQuotedAliasBypassAndCaseMismatch(t *testing.T) {
+	allowed := map[string]bool{"user_lock_rules": true}
+	refused := []struct {
+		name string
+		sql  string
+	}{
+		{"quoted_alias_comment_lsn_bypass", `SELECT * FROM lock_rules AS "x --"`},
+		{"quoted_alias_union_publications", `SELECT * FROM lock_rules AS "x UNION SELECT id, version FROM publications --"`},
+		{"quoted_table_name", `SELECT * FROM "lock_rules"`},
+		{"quoted_bare_alias", `SELECT * FROM lock_rules "x --"`},
+	}
+	for _, tc := range refused {
+		if _, err := ValidateAndRewriteSQL(tc.sql, allowed, 90); !errors.Is(err, ErrSQLRefused) {
+			t.Fatalf("%s: err = %v, want ErrSQLRefused", tc.name, err)
+		}
+	}
+	if _, err := ValidateAndRewriteSQL("SELECT * FROM Lock_Rules", allowed, 90); !errors.Is(err, ErrCollectionNotFound) {
+		t.Fatalf("uppercase collection err = %v, want ErrCollectionNotFound", err)
+	}
+}

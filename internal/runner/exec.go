@@ -330,6 +330,8 @@ func resolveTimeout(req ExecRequest, res model.Resource) time.Duration {
 	return DefaultTimeout
 }
 
+const postKillDrainTimeout = 2 * time.Second
+
 func waitWithProcessGroupKill(ctx context.Context, cmd *exec.Cmd) error {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -341,7 +343,12 @@ func waitWithProcessGroupKill(ctx context.Context, cmd *exec.Cmd) error {
 		if cmd.Process != nil && cmd.Process.Pid > 0 {
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		}
-		return <-done
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(postKillDrainTimeout):
+			return ctx.Err()
+		}
 	}
 }
 

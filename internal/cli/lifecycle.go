@@ -131,7 +131,7 @@ func runDelete(cmd *cobra.Command, opts *options, name string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return errs.New(errs.CodeFailed, "delete skill %q: %v", name, err)
 	}
-	_ = opts.cache().Update(func(reg *registry.Registry) error {
+	if err := opts.cache().Update(func(reg *registry.Registry) error {
 		if projectOverlay == "" {
 			delete(reg.Skills, name)
 			return nil
@@ -143,7 +143,9 @@ func runDelete(cmd *cobra.Command, opts *options, name string) error {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return mapStoreError(err)
+	}
 	payload := map[string]any{"name": name, "deleted": true}
 	return writeOK(cmd, opts, "delete", payload, fmt.Sprintf("deleted %s", name))
 }

@@ -121,3 +121,32 @@ func TestMatchSkillsNeitherFileNorIntentReturnsAlwaysOnly(t *testing.T) {
 		t.Fatalf("got %+v, want only always-policy", res)
 	}
 }
+
+func TestMatchSkillsExclusiveDoesNotSuppressOtherExclusive(t *testing.T) {
+	cands := []MatchCandidate{
+		{
+			SkillID: "s-always", Name: "gamma", Kind: string(SkillKnowledge),
+			Description: "Always-on exclusive policy",
+			Triggers:    TriggerSpec{Always: true, Exclusive: true},
+		},
+		{
+			SkillID: "s-excl", Name: "epsilon", Kind: string(SkillKnowledge),
+			Description: "Exclusive postgres tuning handbook",
+			Triggers:    TriggerSpec{Exclusive: true},
+		},
+		{
+			SkillID: "s-normal", Name: "delta", Kind: string(SkillKnowledge),
+			Description: "Non-exclusive postgres tuning notes",
+		},
+	}
+	results := MatchSkills(cands, MatchQuery{Intent: "postgres tuning", Limit: 10})
+	if !hasMatch(results, "gamma", "always", false) {
+		t.Fatalf("expected gamma (always), got %+v", results)
+	}
+	if !hasMatch(results, "epsilon", "lexical", true) {
+		t.Fatalf("exclusive skill epsilon must not be suppressed by gamma: %+v", results)
+	}
+	if hasMatch(results, "delta", "lexical", false) {
+		t.Fatalf("non-exclusive skill delta should be suppressed: %+v", results)
+	}
+}

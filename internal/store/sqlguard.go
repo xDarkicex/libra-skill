@@ -3,10 +3,13 @@ package store
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/xDarkicex/lexer"
 )
+
+var safeSQLIdentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 // Sentinel errors returned by the §8 read-only SQL guard.
 var (
@@ -87,7 +90,30 @@ func ValidateAndRewriteSQL(rawSQL string, allowedCollections map[string]bool, ls
 		return "", err
 	}
 	cteNames := collectCTENames(tokens)
-	return rewriteTableReferences(rawSQL, tokens, allowedCollections, cteNames, lsn)
+	rewritten, err := rewriteTableReferences(rawSQL, tokens, allowedCollections, cteNames, lsn)
+	if err != nil {
+		return "", err
+	}
+	if err := verifyRewrittenSQL(rewritten); err != nil {
+		return "", err
+	}
+	return rewritten, nil
+}
+
+// verifyRewrittenSQL re-lexes the rewritten SQL as defense-in-depth to ensure
+// table/alias rewriting cannot introduce forbidden keywords, comments, or
+// multi-statement delimiters.
+func verifyRewrittenSQL(rewritten string) error {
+	tokens, err := tokenizeSQL(rewritten)
+	if err != nil {
+		return err
+	}
+	for _, tok := range tokens {
+		if tok.kind == tokWord && forbiddenSQLKeywords[tok.upper] {
+			return fmt.Errorf("%w: keyword %s is forbidden", ErrSQLRefused, tok.upper)
+		}
+	}
+	return nil
 }
 
 // tokenizeSQL delegates SQL lexing directly to github.com/xDarkicex/lexer
@@ -101,7 +127,7 @@ func tokenizeSQL(s string) ([]sqlToken, error) {
 			return tokens, nil
 		}
 		raw := s[tok.Start:tok.End]
-		if err := checkLexedToken(tok.Kind, raw); err != nil {
+		if err := checkLexedToken(s, tok, raw); err != nil {
 			return nil, err
 		}
 		if tok.Kind == lexer.KindWhitespace {
@@ -111,17 +137,27 @@ func tokenizeSQL(s string) ([]sqlToken, error) {
 	}
 }
 
-func checkLexedToken(kind lexer.Kind, raw string) error {
-	if kind == lexer.KindError {
+func checkLexedToken(src string, tok lexer.Token, raw string) error {
+	if tok.Kind == lexer.KindError {
 		return fmt.Errorf("%w: invalid SQL token %q", ErrSQLRefused, raw)
 	}
-	if kind == lexer.KindWhitespace && (strings.HasPrefix(raw, "--") || strings.HasPrefix(raw, "/*")) {
+	if tok.Kind == lexer.KindWhitespace && (strings.HasPrefix(raw, "--") || strings.HasPrefix(raw, "/*")) {
 		return fmt.Errorf("%w: SQL comments are not permitted", ErrSQLRefused)
+	}
+	if tok.Kind == lexer.KindIdentifier && isQuotedIdentifier(src, tok) {
+		return fmt.Errorf("%w: quoted SQL identifiers are not permitted", ErrSQLRefused)
 	}
 	if raw == ";" {
 		return fmt.Errorf("%w: multiple statements or semicolons are not permitted", ErrSQLRefused)
 	}
 	return nil
+}
+
+func isQuotedIdentifier(src string, tok lexer.Token) bool {
+	if strings.HasPrefix(src[tok.Start:tok.End], `"`) {
+		return true
+	}
+	return tok.Start > 0 && src[tok.Start-1] == '"'
 }
 
 func classifyLexedToken(tok lexer.Token, raw string) sqlToken {
@@ -302,15 +338,18 @@ func isTableIntroducer(tok sqlToken) bool {
 
 func resolveTableRewrite(tokens []sqlToken, idx int, allowed map[string]bool, ctes map[string]bool, lsn uint64) (tableRewrite, bool, error) {
 	tok := tokens[idx]
-	name := strings.ToLower(strings.Trim(tok.raw, `"`))
-	if ctes[name] {
+	name := tok.raw
+	if ctes[strings.ToLower(name)] {
 		return tableRewrite{}, false, nil
 	}
 	target, err := resolveAllowedCollection(name, allowed)
 	if err != nil {
 		return tableRewrite{}, false, err
 	}
-	alias, end := consumeTableAlias(tokens, idx)
+	alias, end, err := consumeTableAlias(tokens, idx)
+	if err != nil {
+		return tableRewrite{}, false, err
+	}
 	if alias != "" {
 		return tableRewrite{start: tok.start, end: end, replacement: fmt.Sprintf("%s %s AS OF LSN %d", target, alias, lsn)}, true, nil
 	}
@@ -321,10 +360,13 @@ func resolveAllowedCollection(name string, allowed map[string]bool) (string, err
 	if name == CollectionNodes {
 		return CollectionNodes, nil
 	}
-	if systemCollections[name] {
+	if systemCollections[strings.ToLower(name)] {
 		return "", fmt.Errorf("%w: internal collection %q cannot be queried via --sql", ErrSQLRefused, name)
 	}
 	logical := strings.TrimPrefix(name, UserCollectionPrefix)
+	if !isSafeSQLIdent(logical) {
+		return "", fmt.Errorf("%w: invalid collection identifier %q", ErrSQLRefused, name)
+	}
 	internal := UserCollectionName(logical)
 	if !allowed[internal] {
 		return "", fmt.Errorf("%w: %q", ErrCollectionNotFound, name)
@@ -332,18 +374,29 @@ func resolveAllowedCollection(name string, allowed map[string]bool) (string, err
 	return internal, nil
 }
 
-func consumeTableAlias(tokens []sqlToken, tableIdx int) (string, int) {
+func consumeTableAlias(tokens []sqlToken, tableIdx int) (string, int, error) {
 	if tableIdx+1 >= len(tokens) {
-		return "", tokens[tableIdx].end
+		return "", tokens[tableIdx].end, nil
 	}
 	next := tokens[tableIdx+1]
 	if next.kind != tokWord || isAliasStopWord(next.upper) {
-		return "", tokens[tableIdx].end
+		return "", tokens[tableIdx].end, nil
 	}
 	if next.upper == "AS" && tableIdx+2 < len(tokens) && tokens[tableIdx+2].kind == tokWord {
-		return "AS " + tokens[tableIdx+2].raw, tokens[tableIdx+2].end
+		aliasTok := tokens[tableIdx+2]
+		if !isSafeSQLIdent(aliasTok.raw) {
+			return "", 0, fmt.Errorf("%w: invalid table alias %q", ErrSQLRefused, aliasTok.raw)
+		}
+		return "AS " + aliasTok.raw, aliasTok.end, nil
 	}
-	return next.raw, next.end
+	if !isSafeSQLIdent(next.raw) {
+		return "", 0, fmt.Errorf("%w: invalid table alias %q", ErrSQLRefused, next.raw)
+	}
+	return next.raw, next.end, nil
+}
+
+func isSafeSQLIdent(s string) bool {
+	return safeSQLIdentRe.MatchString(s)
 }
 
 func isAliasStopWord(upper string) bool {

@@ -117,3 +117,23 @@ func TestDuplicateResourceAddDoesNotOverwriteStagedFileAndUnbindByNameWorks(t *t
 		t.Fatalf("second unbind exit code = %d, want 3", code)
 	}
 }
+
+func TestCRUDRejectsUnsafeResourceAndCollectionNames(t *testing.T) {
+	root := t.TempDir()
+	mustRunOK(t, "create", "safe-names", "--kind", "knowledge", "--description", "Name validation", "--root", root, "--json")
+
+	srcFile := filepath.Join(t.TempDir(), "x.txt")
+	if err := os.WriteFile(srcFile, []byte("hello"), 0o644); err != nil {
+		t.Fatalf("write src: %v", err)
+	}
+	for _, badRes := range []string{"..", ".", "a/b.sh", `a\b.sh`} {
+		if code, _, _ := run(t, "resource", "add", "safe-names", "--id", "r1", "--name", badRes, "--kind", "script", "--path", srcFile, "--root", root, "--json"); code != 2 {
+			t.Fatalf("resource add --name %q exit=%d, want 2", badRes, code)
+		}
+	}
+	for _, badCol := range []string{"Tasks", "p; delete from skills", "bad name"} {
+		if code, _, _ := run(t, "collection", "add", "safe-names", "--name", badCol, "--root", root, "--json"); code != 2 {
+			t.Fatalf("collection add --name %q exit=%d, want 2", badCol, code)
+		}
+	}
+}

@@ -2,9 +2,12 @@ package model
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
+
+var collectionNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // ValidateOptions controls optional external checks during draft validation.
 type ValidateOptions struct {
@@ -532,8 +535,9 @@ func resolveEntryNode(designated string, cfNodes map[string]bool, inDeg map[stri
 func findControlFlowCycle(nodes map[string]bool, adj map[string][]string) []string {
 	// 0 = unvisited, 1 = visiting, 2 = done
 	color := make(map[string]int, len(nodes))
+	ids := sortedKeys(nodes)
 	var stack []string
-	for id := range nodes {
+	for _, id := range ids {
 		if color[id] != 0 {
 			continue
 		}
@@ -542,6 +546,15 @@ func findControlFlowCycle(nodes map[string]bool, adj map[string][]string) []stri
 		}
 	}
 	return nil
+}
+
+func sortedKeys(m map[string]bool) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func dfsCycle(u string, adj map[string][]string, color map[string]int, stack []string) []string {
@@ -583,7 +596,7 @@ func checkReachability(entry string, cfNodes map[string]bool, adj map[string][]s
 			}
 		}
 	}
-	for id := range cfNodes {
+	for _, id := range sortedKeys(cfNodes) {
 		if !visited[id] {
 			*issues = append(*issues, ValidationIssue{
 				Rule:     "workflow.reachable",
@@ -608,11 +621,21 @@ func validateResources(d *Draft, opts ValidateOptions, issues *[]ValidationIssue
 	}
 }
 
+// ValidCollectionName reports whether name is a safe lowercase SQL identifier
+// (^[a-z][a-z0-9_]*$, at most 64 characters).
+func ValidCollectionName(name string) bool {
+	return collectionNameRe.MatchString(name)
+}
+
 func validateCollections(d *Draft, issues *[]ValidationIssue) {
 	seen := map[string]bool{}
 	for _, col := range d.Collections {
-		if strings.TrimSpace(col.Name) == "" {
-			*issues = append(*issues, ValidationIssue{Rule: "collection.name", Message: "collection name is required"})
+		if !ValidCollectionName(col.Name) {
+			*issues = append(*issues, ValidationIssue{
+				Rule:     "collection.name",
+				EntityID: col.Name,
+				Message:  fmt.Sprintf("invalid collection name %q (must match ^[a-z][a-z0-9_]*$)", col.Name),
+			})
 			continue
 		}
 		if seen[col.Name] {
@@ -625,7 +648,13 @@ func validateCollections(d *Draft, issues *[]ValidationIssue) {
 }
 
 func validateCollectionFields(col Collection, issues *[]ValidationIssue) {
-	for name, field := range col.Schema.Fields {
+	names := make([]string, 0, len(col.Schema.Fields))
+	for name := range col.Schema.Fields {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		field := col.Schema.Fields[name]
 		if !validCollectionFieldType(field.Type) {
 			*issues = append(*issues, ValidationIssue{
 				Rule:     "collection.field_type",

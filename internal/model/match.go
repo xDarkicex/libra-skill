@@ -173,10 +173,9 @@ func partitionIntentCandidates(
 			}
 			continue
 		}
-		if suppressed[c.Kind] || score <= 0 {
+		if (suppressed[c.Kind] && !c.Triggers.Exclusive) || score <= 0 {
 			continue
 		}
-		_ = hasFile
 		lexicalHits = append(lexicalHits, toMatchHit(c, score, "lexical"))
 	}
 	return fileHits, alwaysHits, lexicalHits
