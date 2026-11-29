@@ -425,12 +425,14 @@ func resolveAgentSkillSource(srcPath string) (string, string, error) {
 }
 
 type agentSkillFrontmatter struct {
-	Name        string              `json:"name"`
-	Description string              `json:"description"`
-	Kind        model.SkillKind     `json:"kind"`
-	Mode        model.ExecutionMode `json:"mode"`
-	MaxSteps    int                 `json:"max_steps"`
-	Triggers    model.TriggerSpec   `json:"triggers"`
+	Name          string              `json:"name"`
+	Description   string              `json:"description"`
+	Kind          model.SkillKind     `json:"kind"`
+	Mode          model.ExecutionMode `json:"mode"`
+	MaxSteps      int                 `json:"max_steps"`
+	Triggers      model.TriggerSpec   `json:"triggers"`
+	AllowedTools  any                 `json:"allowed-tools"`
+	RequiredTools []string            `json:"required_tools"`
 }
 
 func parseAgentSkillMarkdown(content string) (agentSkillFrontmatter, string, error) {
@@ -500,29 +502,60 @@ func buildAgentSkillDraft(skillName string, meta agentSkillFrontmatter, body str
 		entryNode = "instructions"
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	tools := extractAgentTools(meta)
 	return &model.Draft{
 		Version:   model.DraftVersion,
 		EntryNode: entryNode,
 		Skill: model.Skill{
-			Name:        skillName,
-			DisplayName: display,
-			Kind:        kind,
-			State:       model.StateDraft,
-			Description: meta.Description,
-			Triggers:    meta.Triggers,
-			Mode:        mode,
-			MaxSteps:    meta.MaxSteps,
-			EntryNode:   entryNode,
+			Name:          skillName,
+			DisplayName:   display,
+			Kind:          kind,
+			State:         model.StateDraft,
+			Description:   meta.Description,
+			Triggers:      meta.Triggers,
+			RequiredTools: tools,
+			Mode:          mode,
+			MaxSteps:      meta.MaxSteps,
+			EntryNode:     entryNode,
 		},
 		Nodes: []model.Node{{
 			ID:           "instructions",
 			Kind:         nodeKind,
 			Title:        display,
 			Instructions: body,
+			Tools:        tools,
 			CreatedAt:    now,
 			UpdatedAt:    now,
 		}},
 	}
+}
+
+func extractAgentTools(meta agentSkillFrontmatter) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, t := range meta.RequiredTools {
+		add(t)
+	}
+	switch v := meta.AllowedTools.(type) {
+	case string:
+		for _, part := range strings.Split(v, ",") {
+			add(part)
+		}
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				add(s)
+			}
+		}
+	}
+	return out
 }
 
 func collectAgentSkillResources(srcDir string, draft *model.Draft) ([]pendingResource, error) {
@@ -533,11 +566,13 @@ func collectAgentSkillResources(srcDir string, draft *model.Draft) ([]pendingRes
 	}{
 		{ScriptsDir, model.ResourceScript, "script"},
 		{ReferencesDir, model.ResourceReference, "ref"},
+		{"reference", model.ResourceReference, "ref"},
 		{AssetsDir, model.ResourceAsset, "asset"},
 	}
+	usedDests := map[string]bool{}
 	var pending []pendingResource
 	for _, f := range folders {
-		items, err := collectFolderPending(srcDir, f.dir, f.kind, f.prefix, draft)
+		items, err := collectFolderPending(srcDir, f.dir, f.kind, f.prefix, usedDests, draft)
 		if err != nil {
 			return nil, err
 		}
@@ -546,7 +581,7 @@ func collectAgentSkillResources(srcDir string, draft *model.Draft) ([]pendingRes
 	return pending, nil
 }
 
-func collectFolderPending(srcDir, sub string, kind model.ResourceKind, prefix string, draft *model.Draft) ([]pendingResource, error) {
+func collectFolderPending(srcDir, sub string, kind model.ResourceKind, prefix string, usedDests map[string]bool, draft *model.Draft) ([]pendingResource, error) {
 	root := filepath.Join(srcDir, sub)
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -557,7 +592,7 @@ func collectFolderPending(srcDir, sub string, kind model.ResourceKind, prefix st
 	}
 	var out []pendingResource
 	for _, rel := range files {
-		pr, err := readContainedAgentResource(srcDir, sub, rel, kind, prefix, draft)
+		pr, err := readContainedAgentResource(srcDir, sub, rel, kind, prefix, usedDests, draft)
 		if err != nil {
 			return nil, err
 		}
@@ -586,7 +621,7 @@ func collectFolderFiles(root string) ([]string, error) {
 	return files, err
 }
 
-func readContainedAgentResource(srcDir, sub, rel string, kind model.ResourceKind, prefix string, draft *model.Draft) (pendingResource, error) {
+func readContainedAgentResource(srcDir, sub, rel string, kind model.ResourceKind, prefix string, usedDests map[string]bool, draft *model.Draft) (pendingResource, error) {
 	relFromSrc := filepath.ToSlash(filepath.Join(sub, filepath.FromSlash(rel)))
 	safeSrc, err := SafeResourceSource(srcDir, relFromSrc)
 	if err != nil {
@@ -597,6 +632,7 @@ func readContainedAgentResource(srcDir, sub, rel string, kind model.ResourceKind
 		return pendingResource{}, fmt.Errorf("read agent-skill resource %q: %w", relFromSrc, err)
 	}
 	resID := uniqueResourceID(prefix+"-"+slugifyID(rel), draft.Resources)
+	destRel := allocateDestRel(kind, resID, rel, usedDests)
 	draft.Resources = append(draft.Resources, model.DraftResource{
 		Resource: model.Resource{
 			ID:      resID,
@@ -604,10 +640,10 @@ func readContainedAgentResource(srcDir, sub, rel string, kind model.ResourceKind
 			Kind:    kind,
 			Indexed: kind == model.ResourceReference && isIndexableExt(rel),
 		},
-		SourcePath: relFromSrc,
+		SourcePath: destRel,
 	})
 	bindImportedResource(&draft.Nodes[0], kind, resID)
-	return pendingResource{resID: resID, destRel: relFromSrc, data: data}, nil
+	return pendingResource{resID: resID, destRel: destRel, data: data}, nil
 }
 
 func bindImportedResource(node *model.Node, kind model.ResourceKind, resID string) {

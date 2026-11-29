@@ -433,3 +433,27 @@ func writeFileInDir(t *testing.T, dir, rel, body string) {
 		t.Fatalf("write %s: %v", p, err)
 	}
 }
+
+func TestP2IngestAgentSkillReferenceAliasAndAllowedTools(t *testing.T) {
+	root := t.TempDir()
+	srcDir := t.TempDir()
+	skillMD := "---\nname: Review Skill\ndescription: Code review guide\nallowed-tools:\n  - Read\n  - Grep\n  - Bash\n---\n\n# Review\nFollow checklist.\n"
+	writeFileInDir(t, srcDir, "SKILL.md", skillMD)
+	writeFileInDir(t, srcDir, "reference/go.md", "# Go Guide\nAlways wrap errors with %w.\n")
+
+	stdout := mustRunOK(t, "ingest", "review-alias", srcDir, "--format", "agent-skill", "--root", root, "--json")
+	data := decodeEnvelopeMap(t, stdout)["data"].(map[string]any)
+	if data["resources"].(float64) != 1 {
+		t.Fatalf("expected 1 resource from reference/ dir, got %v", data["resources"])
+	}
+	mustRunOK(t, "commit", "review-alias", "--base", "0", "--version", "1.0.0", "--root", root, "--json")
+
+	showOut := mustRunOK(t, "show", "review-alias", "--root", root, "--json")
+	if !strings.Contains(showOut, `"Read"`) || !strings.Contains(showOut, `"Bash"`) {
+		t.Fatalf("allowed-tools not preserved in required_tools: %s", showOut)
+	}
+	resOut := mustRunOK(t, "resource", "get", "review-alias", "ref-go-md", "--mode", "content", "--root", root, "--json")
+	if !strings.Contains(resOut, "Always wrap errors") {
+		t.Fatalf("reference/go.md content missing: %s", resOut)
+	}
+}
