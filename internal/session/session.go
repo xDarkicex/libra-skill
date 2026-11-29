@@ -112,6 +112,7 @@ type Session struct {
 	CleanupPolicy      []model.CleanupAction      `json:"cleanup_policy,omitempty"`
 	CleanupState       string                     `json:"cleanup_state"`
 	Requests           map[string]json.RawMessage `json:"requests,omitempty"`
+	RequestOrder       []string                   `json:"request_order,omitempty"`
 	StartedAt          string                     `json:"started_at"`
 	UpdatedAt          string                     `json:"updated_at"`
 }

@@ -378,6 +378,8 @@ func replayRequest(sess *Session, reqID string) (*NextResult, bool) {
 	return &res, true
 }
 
+const maxRequestHistory = 128
+
 func recordRequestResult(sess *Session, reqID string, res *NextResult) {
 	if reqID == "" {
 		return
@@ -385,8 +387,22 @@ func recordRequestResult(sess *Session, reqID string, res *NextResult) {
 	if sess.Requests == nil {
 		sess.Requests = map[string]json.RawMessage{}
 	}
-	if raw, err := json.Marshal(res); err == nil {
-		sess.Requests[reqID] = raw
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return
+	}
+	if _, exists := sess.Requests[reqID]; !exists {
+		sess.RequestOrder = append(sess.RequestOrder, reqID)
+	}
+	sess.Requests[reqID] = raw
+	pruneOldRequestHistory(sess)
+}
+
+func pruneOldRequestHistory(sess *Session) {
+	for len(sess.RequestOrder) > maxRequestHistory {
+		oldest := sess.RequestOrder[0]
+		sess.RequestOrder = sess.RequestOrder[1:]
+		delete(sess.Requests, oldest)
 	}
 }
 

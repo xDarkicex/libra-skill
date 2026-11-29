@@ -348,8 +348,7 @@ func writeTagRecord(ctx context.Context, st *Store, tag model.Tag) error {
 		return fmt.Errorf("begin tag tx: %w", err)
 	}
 	if err := tx.Upsert(ctx, CollectionTags, tag.Version, nil, tagToMetadata(tag)); err != nil {
-		_ = tx.Rollback(ctx)
-		return fmt.Errorf("write tag: %w", err)
+		return joinRollbackErr(ctx, tx, fmt.Errorf("write tag: %w", err))
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit tag: %w", err)
@@ -865,8 +864,7 @@ func commitEpochTx(
 		return 0, fmt.Errorf("begin publish epoch tx: %w", err)
 	}
 	if err := stagePublishTx(ctx, st, tx, skill, draft, staged, pub, unchangedTuples); err != nil {
-		_ = tx.Rollback(ctx)
-		return 0, err
+		return 0, joinRollbackErr(ctx, tx, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("commit publish epoch tx: %w", err)
@@ -1139,11 +1137,17 @@ func removeGraphTuples(ctx context.Context, st *Store, tuples []edgeTuple) error
 	}
 	for _, t := range tuples {
 		if err := tx.RemoveGraphEdge(CollectionNodes, t.src, t.tgt, t.kind); err != nil {
-			_ = tx.Rollback(ctx)
-			return fmt.Errorf("remove changed edge: %w", err)
+			return joinRollbackErr(ctx, tx, fmt.Errorf("remove changed edge: %w", err))
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+func joinRollbackErr(ctx context.Context, tx interface{ Rollback(context.Context) error }, orig error) error {
+	if rbErr := tx.Rollback(ctx); rbErr != nil {
+		return errors.Join(orig, fmt.Errorf("rollback tx: %w", rbErr))
+	}
+	return orig
 }
 
 func edgeKey(from string, to string, kind model.EdgeKind) string {

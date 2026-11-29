@@ -311,3 +311,14 @@ func TestWaitAtJoinBarrierFailsWhenNoActiveNodesRemain(t *testing.T) {
 		t.Fatalf("expected failed status when waiting at join with 0 active nodes, got sess=%s res=%s", sess.Status, res.Status)
 	}
 }
+
+func TestRecordRequestResultBoundsHistory(t *testing.T) {
+	sess := &Session{SessionID: "sess_bound"}
+	for i := 0; i < maxRequestHistory+25; i++ {
+		id := "req-" + string(rune('a'+i%26)) + "-" + filepath.Base(t.TempDir())
+		recordRequestResult(sess, id, &NextResult{SessionID: sess.SessionID, Revision: int64(i + 1)})
+	}
+	if len(sess.Requests) != maxRequestHistory || len(sess.RequestOrder) != maxRequestHistory {
+		t.Fatalf("request history size = (%d, %d), want (%d, %d)", len(sess.Requests), len(sess.RequestOrder), maxRequestHistory, maxRequestHistory)
+	}
+}

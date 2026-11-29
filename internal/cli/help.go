@@ -39,13 +39,17 @@ func newHelpCmd(opts *options) *cobra.Command {
 func writeHelp(cmd *cobra.Command, opts *options, args []string, stdout, stderr io.Writer) int {
 	if err := opts.resolve(cmd); err != nil {
 		printer := output.NewPrinter(stdout, stderr, true)
-		_ = printer.Fail(cmd.Root().Name(), errs.CodeOf(err), errs.Kind(errs.CodeOf(err)), err.Error())
+		if writeErr := printer.Fail(cmd.Root().Name(), errs.CodeOf(err), errs.Kind(errs.CodeOf(err)), err.Error()); writeErr != nil {
+			return errs.CodeFailed
+		}
 		return errs.CodeOf(err)
 	}
 	target, found := helpTarget(cmd.Root(), args)
 	if !found {
 		printer := output.NewPrinter(stdout, stderr, true)
-		_ = printer.Fail(cmd.Root().Name(), errs.CodeNotFound, errs.Kind(errs.CodeNotFound), "no such command")
+		if writeErr := printer.Fail(cmd.Root().Name(), errs.CodeNotFound, errs.Kind(errs.CodeNotFound), "no such command"); writeErr != nil {
+			return errs.CodeFailed
+		}
 		return errs.CodeNotFound
 	}
 	if err := writeHelpPayload(opts, target, true); err != nil {

@@ -392,7 +392,7 @@ func classifyExitError(res *ExecResult, waitErr error) (*ExecResult, error) {
 		return res, fmt.Errorf("%w: exited with status %d", ErrScriptFailed, res.ExitCode)
 	}
 	res.ExitCode = -1
-	return res, fmt.Errorf("%w: %v", ErrScriptFailed, waitErr)
+	return res, fmt.Errorf("%w: %w", ErrScriptFailed, waitErr)
 }
 
 // buildAllowedEnv constructs the explicit minimal environment allowlist (§12).
