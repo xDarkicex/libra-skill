@@ -1,6 +1,7 @@
 package model
 
 import (
+	"math"
 	"testing"
 )
 
@@ -148,5 +149,29 @@ func TestMatchSkillsExclusiveDoesNotSuppressOtherExclusive(t *testing.T) {
 	}
 	if hasMatch(results, "delta", "lexical", false) {
 		t.Fatalf("non-exclusive skill delta should be suppressed: %+v", results)
+	}
+}
+
+func TestComputeIDFAndScoreCandidate(t *testing.T) {
+	docs := []map[string]struct{}{
+		{"go": {}, "benchmark": {}},
+		{"go": {}, "profile": {}},
+	}
+	idf := computeIDF(docs)
+	if got, want := idf["go"], 1.0; got != want {
+		t.Fatalf("idf[go] = %v, want %v", got, want)
+	}
+	wantBenchmarkIDF := math.Log(3.0/2.0) + 1.0
+	if got := idf["benchmark"]; math.Abs(got-wantBenchmarkIDF) > 1e-9 {
+		t.Fatalf("idf[benchmark] = %v, want %v", got, wantBenchmarkIDF)
+	}
+
+	query := []string{"go", "benchmark", "benchmark", "missing"}
+	wantScore := idf["go"] + idf["benchmark"]
+	if got := scoreCandidate(docs[0], query, idf); math.Abs(got-wantScore) > 1e-9 {
+		t.Fatalf("scoreCandidate = %v, want %v", got, wantScore)
+	}
+	if got := scoreCandidate(docs[0], nil, idf); got != 0 {
+		t.Fatalf("scoreCandidate with empty query = %v, want 0", got)
 	}
 }

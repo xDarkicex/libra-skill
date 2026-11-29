@@ -141,12 +141,22 @@ func finalizeTier1Only(hits []tier1Hit, limit int) []MatchHit {
 
 func rankWithIntent(pool []MatchCandidate, tier1 []tier1Hit, suppressed map[string]bool, intent string, hasFile bool, limit int) []MatchHit {
 	qTokens := tokenizeLexical(intent)
-	idf := computeIDF(pool)
+	// Reuse each candidate's tokens for IDF and scoring instead of tokenizing twice.
+	docs := make([]map[string]struct{}, len(pool))
+	for i, c := range pool {
+		tokens := candidateTokens(c)
+		doc := make(map[string]struct{}, len(tokens))
+		for _, token := range tokens {
+			doc[token] = struct{}{}
+		}
+		docs[i] = doc
+	}
+	idf := computeIDF(docs)
 	tier1ByName := make(map[string]tier1Hit, len(tier1))
 	for _, h := range tier1 {
 		tier1ByName[h.candidate.Name] = h
 	}
-	fileHits, alwaysHits, lexicalHits := partitionIntentCandidates(pool, tier1ByName, suppressed, qTokens, idf, hasFile)
+	fileHits, alwaysHits, lexicalHits := partitionIntentCandidates(pool, docs, tier1ByName, suppressed, qTokens, idf, hasFile)
 	sortMatchHits(fileHits)
 	sortMatchHits(alwaysHits)
 	sortMatchHits(lexicalHits)
@@ -155,6 +165,7 @@ func rankWithIntent(pool []MatchCandidate, tier1 []tier1Hit, suppressed map[stri
 
 func partitionIntentCandidates(
 	pool []MatchCandidate,
+	docs []map[string]struct{},
 	tier1 map[string]tier1Hit,
 	suppressed map[string]bool,
 	qTokens []string,
@@ -162,8 +173,8 @@ func partitionIntentCandidates(
 	hasFile bool,
 ) ([]MatchHit, []MatchHit, []MatchHit) {
 	var fileHits, alwaysHits, lexicalHits []MatchHit
-	for _, c := range pool {
-		score := scoreCandidate(c, qTokens, idf)
+	for i, c := range pool {
+		score := scoreCandidate(docs[i], qTokens, idf)
 		if h, ok := tier1[c.Name]; ok {
 			hit := toMatchHit(c, score+float64(h.priority), h.reason)
 			if h.reason == "always" {
@@ -280,18 +291,14 @@ func writeGlobChar(sb *strings.Builder, c byte) {
 
 // --- Tier-2 Lexical Scorer (token overlap + English stemming + IDF) ---
 
-func computeIDF(pool []MatchCandidate) map[string]float64 {
+func computeIDF(docs []map[string]struct{}) map[string]float64 {
 	df := map[string]int{}
-	for _, c := range pool {
-		seen := map[string]bool{}
-		for _, tok := range candidateTokens(c) {
-			if !seen[tok] {
-				seen[tok] = true
-				df[tok]++
-			}
+	for _, doc := range docs {
+		for tok := range doc {
+			df[tok]++
 		}
 	}
-	n := float64(len(pool))
+	n := float64(len(docs))
 	idf := make(map[string]float64, len(df))
 	for tok, count := range df {
 		idf[tok] = math.Log((n+1.0)/(float64(count)+1.0)) + 1.0
@@ -299,18 +306,17 @@ func computeIDF(pool []MatchCandidate) map[string]float64 {
 	return idf
 }
 
-func scoreCandidate(c MatchCandidate, qTokens []string, idf map[string]float64) float64 {
+func scoreCandidate(doc map[string]struct{}, qTokens []string, idf map[string]float64) float64 {
 	if len(qTokens) == 0 {
 		return 0
-	}
-	docSet := map[string]bool{}
-	for _, tok := range candidateTokens(c) {
-		docSet[tok] = true
 	}
 	var score float64
 	seenQ := map[string]bool{}
 	for _, qt := range qTokens {
-		if seenQ[qt] || !docSet[qt] {
+		if seenQ[qt] {
+			continue
+		}
+		if _, ok := doc[qt]; !ok {
 			continue
 		}
 		seenQ[qt] = true
