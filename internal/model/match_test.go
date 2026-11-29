@@ -116,6 +116,25 @@ func TestMatchSkillsCombinedBackfillAndZeroMatch(t *testing.T) {
 	}
 }
 
+func TestSortMatchHitsPreservesReasonGroupsAndOrdering(t *testing.T) {
+	hits := []MatchHit{
+		{Name: "z-lex", Reason: "lexical", Score: 5},
+		{Name: "always-low", Reason: "always", Score: 1},
+		{Name: "file-low", Reason: "glob", Score: 1},
+		{Name: "file-high", Reason: "regex", Score: 2},
+		{Name: "always-high", Reason: "always", Score: 2},
+		{Name: "lex-high", Reason: "lexical", Score: 6},
+		{Name: "a-lex", Reason: "lexical", Score: 5},
+	}
+	sortMatchHits(hits)
+	want := []string{"file-high", "file-low", "always-high", "always-low", "lex-high", "a-lex", "z-lex"}
+	for i, name := range want {
+		if hits[i].Name != name {
+			t.Fatalf("hit %d = %q (%s, %v), want %q", i, hits[i].Name, hits[i].Reason, hits[i].Score, name)
+		}
+	}
+}
+
 func TestMatchSkillsNeitherFileNorIntentReturnsAlwaysOnly(t *testing.T) {
 	res := MatchSkills(sampleCandidates(), MatchQuery{Limit: 10})
 	if len(res) != 1 || res[0].Name != "always-policy" || res[0].Reason != "always" {
@@ -157,7 +176,8 @@ func TestComputeIDFAndScoreCandidate(t *testing.T) {
 		{"go", "benchmark"},
 		{"go", "profile"},
 	}
-	idf := computeIDF(docs)
+	query := []string{"go", "benchmark", "benchmark", "missing"}
+	idf := computeIDF(docs, query)
 	if got, want := idf["go"], 1.0; got != want {
 		t.Fatalf("idf[go] = %v, want %v", got, want)
 	}
@@ -166,13 +186,15 @@ func TestComputeIDFAndScoreCandidate(t *testing.T) {
 		t.Fatalf("idf[benchmark] = %v, want %v", got, wantBenchmarkIDF)
 	}
 
-	query := []string{"go", "benchmark", "benchmark", "missing"}
 	wantScore := idf["go"] + idf["benchmark"]
 	if got := scoreCandidate(docs[0], query, idf); math.Abs(got-wantScore) > 1e-9 {
 		t.Fatalf("scoreCandidate = %v, want %v", got, wantScore)
 	}
 	if got := scoreCandidate(docs[0], nil, idf); got != 0 {
 		t.Fatalf("scoreCandidate with empty query = %v, want 0", got)
+	}
+	if got := scoreCandidate([]string{"missing"}, query, idf); got != 1.0 {
+		t.Fatalf("scoreCandidate with an out-of-corpus token = %v, want fallback weight 1", got)
 	}
 }
 

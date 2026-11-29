@@ -20,6 +20,18 @@ func referenceCandidateTokens(c MatchCandidate) []string {
 	return tokenizeLexical(strings.Join(parts, " "))
 }
 
+func referenceStemEnglish(word string) string {
+	for _, suffix := range []string{"ations", "ation", "ments", "ment", "ings", "ing", "ies", "ied", "ers", "er", "ed", "es", "s"} {
+		if len(word) > len(suffix)+2 && strings.HasSuffix(word, suffix) {
+			if suffix == "ies" || suffix == "ied" {
+				return word[:len(word)-3] + "y"
+			}
+			return word[:len(word)-len(suffix)]
+		}
+	}
+	return word
+}
+
 func tokenCorpus() []MatchCandidate {
 	return []MatchCandidate{
 		{},
@@ -75,6 +87,18 @@ func TestCandidateTokensMatchesReference(t *testing.T) {
 	}
 }
 
+func TestStemEnglishMatchesReferenceRules(t *testing.T) {
+	words := []string{"", "a", "ab", "abc", "configuration", "operations", "studies", "tried", "Straße", "bad\xffbyte"}
+	for _, suffix := range []string{"ations", "ation", "ments", "ment", "ings", "ing", "ies", "ied", "ers", "er", "ed", "es", "s"} {
+		words = append(words, "ab"+suffix, "pre"+suffix, "pre"+suffix+"x")
+	}
+	for _, word := range words {
+		if got, want := stemEnglish(word), referenceStemEnglish(word); got != want {
+			t.Errorf("stemEnglish(%q) = %q, want %q", word, got, want)
+		}
+	}
+}
+
 func TestCandidateTokensMatchesReferenceRandom(t *testing.T) {
 	alphabet := []string{
 		"a", "b", "z", "A", "Z", "0", "9", " ", "-", "_", ".", "/", "*", "!", "?",
@@ -114,6 +138,26 @@ func TestCandidateTokensReusesScratchAcrossCandidates(t *testing.T) {
 	}
 	if want := referenceCandidateTokens(MatchCandidate{Name: "epsilon", Description: "zeta"}); !reflect.DeepEqual(second, want) {
 		t.Fatalf("second candidate: got %q, want %q", second, want)
+	}
+}
+
+func TestAppendCandidateTokensPreservesDocumentsAcrossGrowth(t *testing.T) {
+	candidates := tokenCorpus()
+	tok := &tokenizer{}
+	allTokens := make([]string, 0, 1)
+	docs := make([][]string, len(candidates))
+	for i, c := range candidates {
+		start := len(allTokens)
+		allTokens = tok.appendCandidateTokens(c, allTokens)
+		docs[i] = uniqueTokens(allTokens[start:])
+		allTokens = allTokens[:start+len(docs[i])]
+	}
+
+	for i, c := range candidates {
+		want := uniqueTokens(referenceCandidateTokens(c))
+		if !reflect.DeepEqual(docs[i], want) {
+			t.Fatalf("candidate %d: got tokens %q, want %q", i, docs[i], want)
+		}
 	}
 }
 

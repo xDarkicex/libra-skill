@@ -144,20 +144,35 @@ func rankWithIntent(pool []MatchCandidate, tier1 []tier1Hit, suppressed map[stri
 	qTokens := tokenizeLexical(intent)
 	// Small token vocabularies are cheaper to keep in slices than per-candidate maps.
 	docs := make([][]string, len(pool))
-	tok := &tokenizer{}
-	for i, c := range pool {
-		docs[i] = uniqueTokens(tok.candidateTokens(c))
+	textCapacity := 0
+	maxBoundaryEntries := 0
+	for _, c := range pool {
+		hint := candidateTextLenHint(c)
+		textCapacity += hint
+		if hint > maxBoundaryEntries {
+			maxBoundaryEntries = hint
+		}
 	}
-	idf := computeIDF(docs)
+	allTokens := make([]string, 0, len(pool)*12)
+	tok := &tokenizer{bounds: make([]int32, 0, maxBoundaryEntries)}
+	tok.text.Grow(textCapacity)
+	for i, c := range pool {
+		start := len(allTokens)
+		allTokens = tok.appendCandidateTokens(c, allTokens)
+		docs[i] = uniqueTokens(allTokens[start:])
+		allTokens = allTokens[:start+len(docs[i])]
+	}
+	idf := computeIDF(docs, qTokens)
 	tier1ByName := make(map[string]tier1Hit, len(tier1))
 	for _, h := range tier1 {
 		tier1ByName[h.candidate.Name] = h
 	}
-	fileHits, alwaysHits, lexicalHits := partitionIntentCandidates(pool, docs, tier1ByName, suppressed, qTokens, idf, hasFile)
-	sortMatchHits(fileHits)
-	sortMatchHits(alwaysHits)
-	sortMatchHits(lexicalHits)
-	return mergeBoundedHits(fileHits, alwaysHits, lexicalHits, limit)
+	hits := partitionIntentCandidates(pool, docs, tier1ByName, suppressed, qTokens, idf, hasFile)
+	sortMatchHits(hits)
+	if len(hits) > limit {
+		hits = hits[:limit]
+	}
+	return hits
 }
 
 func partitionIntentCandidates(
@@ -168,47 +183,44 @@ func partitionIntentCandidates(
 	qTokens []string,
 	idf map[string]float64,
 	hasFile bool,
-) ([]MatchHit, []MatchHit, []MatchHit) {
-	var fileHits, alwaysHits, lexicalHits []MatchHit
+) []MatchHit {
+	hits := make([]MatchHit, 0, len(pool))
 	for i, c := range pool {
 		score := scoreCandidate(docs[i], qTokens, idf)
 		if h, ok := tier1[c.Name]; ok {
-			hit := toMatchHit(c, score+float64(h.priority), h.reason)
-			if h.reason == "always" {
-				alwaysHits = append(alwaysHits, hit)
-			} else {
-				fileHits = append(fileHits, hit)
-			}
+			hits = append(hits, toMatchHit(c, score+float64(h.priority), h.reason))
 			continue
 		}
 		if (suppressed[c.Kind] && !c.Triggers.Exclusive) || score <= 0 {
 			continue
 		}
-		lexicalHits = append(lexicalHits, toMatchHit(c, score, "lexical"))
+		hits = append(hits, toMatchHit(c, score, "lexical"))
 	}
-	return fileHits, alwaysHits, lexicalHits
-}
-
-func mergeBoundedHits(fileHits, alwaysHits, lexicalHits []MatchHit, limit int) []MatchHit {
-	out := make([]MatchHit, 0, limit)
-	for _, group := range [][]MatchHit{fileHits, alwaysHits, lexicalHits} {
-		for _, h := range group {
-			if len(out) >= limit {
-				return out
-			}
-			out = append(out, h)
-		}
-	}
-	return out
+	return hits
 }
 
 func sortMatchHits(hits []MatchHit) {
 	sort.Slice(hits, func(i, j int) bool {
+		groupI, groupJ := matchHitGroup(hits[i].Reason), matchHitGroup(hits[j].Reason)
+		if groupI != groupJ {
+			return groupI < groupJ
+		}
 		if hits[i].Score != hits[j].Score {
 			return hits[i].Score > hits[j].Score
 		}
 		return hits[i].Name < hits[j].Name
 	})
+}
+
+func matchHitGroup(reason string) int {
+	switch reason {
+	case "regex", "glob":
+		return 0
+	case "always":
+		return 1
+	default:
+		return 2
+	}
 }
 
 func toMatchHit(c MatchCandidate, score float64, reason string) MatchHit {
@@ -288,17 +300,23 @@ func writeGlobChar(sb *strings.Builder, c byte) {
 
 // --- Tier-2 Lexical Scorer (token overlap + English stemming + IDF) ---
 
-func computeIDF(docs [][]string) map[string]float64 {
-	df := map[string]int{}
+func computeIDF(docs [][]string, queryTokens []string) map[string]float64 {
+	idf := make(map[string]float64, len(queryTokens))
+	for _, tok := range queryTokens {
+		idf[tok] = 0
+	}
 	for _, doc := range docs {
 		for _, tok := range doc {
-			df[tok]++
+			if _, ok := idf[tok]; ok {
+				idf[tok]++
+			}
 		}
 	}
 	n := float64(len(docs))
-	idf := make(map[string]float64, len(df))
-	for tok, count := range df {
-		idf[tok] = math.Log((n+1.0)/(float64(count)+1.0)) + 1.0
+	for tok, count := range idf {
+		if count > 0 {
+			idf[tok] = math.Log((n+1.0)/(count+1.0)) + 1.0
+		}
 	}
 	return idf
 }
@@ -344,33 +362,37 @@ func containsToken(tokens []string, target string) bool {
 	return false
 }
 
-// tokenizer scans candidate text into lexical tokens. It keeps one scratch
-// buffer for the token boundaries so that tokenizing a whole candidate pool
-// allocates the boundary buffer only once.
+// tokenizer scans candidate text into lexical tokens. It reuses one boundary
+// buffer and one growing text buffer across the candidate pool.
 type tokenizer struct {
 	bounds []int32
+	text   strings.Builder
 }
 
 // candidateTokens collects the searchable tokens of a candidate.
-//
-// The fields are lowercased into a single buffer and scanned for token
-// boundaries instead of being joined and then tokenized. Joining allocated a
-// buffer per candidate, the lowercase allocated a second copy, the split
-// allocated a third slice and called a predicate closure once per rune, and
-// the field slice was grown twice per candidate. Together they were about 90%
-// of the allocations of tier-2 lexical ranking.
 func (t *tokenizer) candidateTokens(c MatchCandidate) []string {
-	text := t.lowerText(c)
+	tokens := t.appendCandidateTokens(c, nil)
+	if tokens == nil {
+		return []string{}
+	}
+	return tokens
+}
+
+// appendCandidateTokens appends tokens to dst while retaining their source
+// text in the tokenizer buffer.
+func (t *tokenizer) appendCandidateTokens(c MatchCandidate, dst []string) []string {
+	start := t.text.Len()
+	writeCandidateLowerText(&t.text, c)
+	text := t.text.String()[start:]
 	t.bounds = tokenBounds(text, t.bounds[:0])
-	out := make([]string, 0, len(t.bounds)/2)
 	for i := 0; i+1 < len(t.bounds); i += 2 {
 		token := text[t.bounds[i]:t.bounds[i+1]]
 		if len(token) < 2 {
 			continue
 		}
-		out = append(out, stemEnglish(token))
+		dst = append(dst, stemEnglish(token))
 	}
-	return out
+	return dst
 }
 
 // lowerText returns the candidate's searchable text lowercased, with a space
@@ -378,16 +400,20 @@ func (t *tokenizer) candidateTokens(c MatchCandidate) []string {
 func (t *tokenizer) lowerText(c MatchCandidate) string {
 	var sb strings.Builder
 	sb.Grow(candidateTextLenHint(c))
-	writeLowerField(&sb, c.Name)
-	writeLowerField(&sb, c.DisplayName)
-	writeLowerField(&sb, c.Description)
+	writeCandidateLowerText(&sb, c)
+	return sb.String()
+}
+
+func writeCandidateLowerText(sb *strings.Builder, c MatchCandidate) {
+	writeLowerField(sb, c.Name)
+	writeLowerField(sb, c.DisplayName)
+	writeLowerField(sb, c.Description)
 	for _, pattern := range c.Triggers.Regex {
-		writeLowerField(&sb, pattern)
+		writeLowerField(sb, pattern)
 	}
 	for _, pattern := range c.Triggers.Glob {
-		writeLowerField(&sb, pattern)
+		writeLowerField(sb, pattern)
 	}
-	return sb.String()
 }
 
 // candidateTextLenHint returns a capacity hint for the lowercased text of a
@@ -490,15 +516,71 @@ func tokenizeLexical(s string) []string {
 }
 
 func stemEnglish(word string) string {
-	for _, suffix := range []string{"ations", "ation", "ments", "ment", "ings", "ing", "ies", "ied", "ers", "er", "ed", "es", "s"} {
-		if len(word) > len(suffix)+2 && strings.HasSuffix(word, suffix) {
-			if suffix == "ies" || suffix == "ied" {
-				return word[:len(word)-3] + "y"
-			}
-			return word[:len(word)-len(suffix)]
-		}
+	if len(word) < 4 {
+		return word
+	}
+	switch word[len(word)-1] {
+	case 's':
+		return stemPlural(word)
+	case 'n':
+		return removeEnglishSuffix(word, "ation")
+	case 't':
+		return removeEnglishSuffix(word, "ment")
+	case 'g':
+		return removeEnglishSuffix(word, "ing")
+	case 'd':
+		return stemPast(word)
+	case 'r':
+		return removeEnglishSuffix(word, "er")
+	default:
+		return word
+	}
+}
+
+func stemPlural(word string) string {
+	if englishSuffixMatches(word, "ations") {
+		return word[:len(word)-6]
+	}
+	if englishSuffixMatches(word, "ments") {
+		return word[:len(word)-5]
+	}
+	if englishSuffixMatches(word, "ings") {
+		return word[:len(word)-4]
+	}
+	if englishSuffixMatches(word, "ies") {
+		return word[:len(word)-3] + "y"
+	}
+	if englishSuffixMatches(word, "ers") {
+		return word[:len(word)-3]
+	}
+	if englishSuffixMatches(word, "es") {
+		return word[:len(word)-2]
+	}
+	if englishSuffixMatches(word, "s") {
+		return word[:len(word)-1]
 	}
 	return word
+}
+
+func stemPast(word string) string {
+	if englishSuffixMatches(word, "ied") {
+		return word[:len(word)-3] + "y"
+	}
+	if englishSuffixMatches(word, "ed") {
+		return word[:len(word)-2]
+	}
+	return word
+}
+
+func removeEnglishSuffix(word, suffix string) string {
+	if !englishSuffixMatches(word, suffix) {
+		return word
+	}
+	return word[:len(word)-len(suffix)]
+}
+
+func englishSuffixMatches(word, suffix string) bool {
+	return len(word) > len(suffix)+2 && strings.HasSuffix(word, suffix)
 }
 
 func minInt(a, b int) int {
