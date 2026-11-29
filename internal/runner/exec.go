@@ -434,6 +434,9 @@ func newCappedBuffer(max int, onOverflow func()) *cappedBuffer {
 	return &cappedBuffer{max: max, onOverflow: onOverflow}
 }
 
+// Write appends up to the remaining byte cap, silently discarding excess bytes
+// so subprocess writes never block, and invokes onOverflow once on the first truncation.
+// It is safe for concurrent use.
 func (c *cappedBuffer) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -453,12 +456,16 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
+// String returns the captured output accumulated within the byte cap.
+// It is safe for concurrent use.
 func (c *cappedBuffer) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.buf.String()
 }
 
+// Overflowed reports whether any write exceeded the buffer cap.
+// It is safe for concurrent use.
 func (c *cappedBuffer) Overflowed() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

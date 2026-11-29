@@ -19,7 +19,10 @@ type reportedError struct {
 	err error
 }
 
+// Error returns the wrapped error message without re-emitting an envelope.
 func (e *reportedError) Error() string { return e.err.Error() }
+
+// Unwrap returns the underlying coded error so [errors.As] and [errors.Is] inspect its exit code.
 func (e *reportedError) Unwrap() error { return e.err }
 
 // bindRunnerCommands attaches real handlers to trust, untrust, and script.

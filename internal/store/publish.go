@@ -58,6 +58,8 @@ type ValidationError struct {
 	Result model.ValidationResult
 }
 
+// Error returns the first validation issue rule and message, or a generic
+// fallback when [ValidationError.Result] contains no issues.
 func (e *ValidationError) Error() string {
 	if len(e.Result.Issues) == 0 {
 		return "draft validation failed"
