@@ -60,3 +60,19 @@ func TestQuerySearchContextAndVerifyIntegrityCLI(t *testing.T) {
 		t.Fatalf("tampered verify-integrity exit code = %d, want 6", code)
 	}
 }
+
+func TestContextInfersSkillFromSession(t *testing.T) {
+	root := t.TempDir()
+	setupPublishedCLIWorkflow(t, root, "wf-ctx")
+
+	startEnv := mustRunJSONEnvelope(t, "start", "wf-ctx", "--root", root, "--json")
+	sessID := mustStringField(t, startEnv, "session_id")
+
+	ctxData := mustRunJSONData(t, "context", "--root", root, "--session", sessID, "--json")
+	if ctxData["skill"] != "wf-ctx" {
+		t.Fatalf("context skill = %v, want wf-ctx", ctxData["skill"])
+	}
+	if code, _, _ := run(t, "context", "--root", root, "--json"); code != 2 {
+		t.Fatalf("context without --skill or --session exit code = %d, want 2", code)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/xDarkicex/libra-skill/internal/errs"
 	"github.com/xDarkicex/libra-skill/internal/model"
 	"github.com/xDarkicex/libra-skill/internal/registry"
+	"github.com/xDarkicex/libra-skill/internal/session"
 	"github.com/xDarkicex/libra-skill/internal/store"
 )
 
@@ -170,6 +171,10 @@ func runContext(cmd *cobra.Command, opts *options) error {
 	maxBytes, _ := cmd.Flags().GetInt("max-bytes")
 	sessID, _ := cmd.Flags().GetString("session")
 
+	skillName, err := resolveContextSkill(opts, skillName, sessID)
+	if err != nil {
+		return err
+	}
 	st, lsn, err := openStoreAtTargetLSN(cmd.Context(), opts, skillName, sessID, "")
 	if err != nil {
 		return err
@@ -183,6 +188,20 @@ func runContext(cmd *cobra.Command, opts *options) error {
 	text := fmt.Sprintf("context for %s at lsn %d (%d nodes, %d resources, %d hits)",
 		res.Skill, res.LSN, len(res.Nodes), len(res.Resources), len(res.Hits))
 	return writeOK(cmd, opts, "context", res, text)
+}
+
+func resolveContextSkill(opts *options, skillName, sessID string) (string, error) {
+	if strings.TrimSpace(skillName) != "" {
+		return skillName, nil
+	}
+	if strings.TrimSpace(sessID) == "" {
+		return "", errs.Usage("context requires --skill or --session")
+	}
+	sess, err := session.NewStore(opts.paths.root).Load(sessID)
+	if err != nil {
+		return "", mapSessionError(err)
+	}
+	return sess.SkillName, nil
 }
 
 func buildContextResult(ctx context.Context, st *store.Store, skillName, query string, lsn uint64, maxBytes int) (*ContextResult, error) {
