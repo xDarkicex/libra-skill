@@ -57,7 +57,7 @@ The agent keeps doing the reasoning. `libra-skill` keeps the knowledge, the vers
 
 ## 🚀 Quickstart
 
-Install in one command (Go 1.25.7+):
+Install in one command (Go 1.25.7+) or grab a pre-built binary from [GitHub Releases](https://github.com/xDarkicex/libra-skill/releases):
 
 ```sh
 go install github.com/xDarkicex/libra-skill/cmd/libra-skill@latest
@@ -183,7 +183,7 @@ libra-skill search "ACCESS EXCLUSIVE" --skill db-migration-auditor --json
 libra-skill resource get db-migration-auditor locks --mode section --section "Locks" --max-bytes 4096
 ```
 
-Powered by `libraVDB`'s PostgreSQL-compatible SQL engine, `--sql` supports `JOIN`s across a skill's own collections, non-mutating `WITH` CTEs, `WHERE`, `IN`, `LIKE`, `GROUP BY`, `ORDER BY`, `LIMIT`, aggregates, JSON extraction, and FTS functions (`to_tsvector`, `websearch_to_tsquery`, `ts_rank`). `libra-skill`'s read-only guard restricts queries to single-statement `SELECT` over declared `user_*` collections and automatically rewrites every table reference to `AS OF LSN <resolved_lsn>` — see [`SPEC.md §8`](SPEC.md#L391-L422) for the exact allowlist. Search hits come back with `section` and line numbers you can feed straight into `resource get`.
+Powered by `libraVDB`'s PostgreSQL-compatible SQL engine, `--sql` supports `JOIN`s across a skill's own collections, non-mutating `WITH` CTEs, `WHERE`, `IN`, `LIKE`, `GROUP BY`, `ORDER BY`, `LIMIT`, aggregates, JSON extraction, and FTS functions (`to_tsvector`, `websearch_to_tsquery`, `ts_rank`). `libra-skill`'s read-only guard restricts queries to single-statement `SELECT` over declared `user_*` collections and automatically rewrites every table reference to `AS OF LSN <resolved_lsn>` — see [`SPEC.md §8`](SPEC.md#8-relational-knowledge-collections--query) for the exact allowlist. Search hits come back with `section` and line numbers you can feed straight into `resource get`.
 
 ### 5. Run a workflow that survives compaction
 
