@@ -155,15 +155,23 @@ func splitMarkdownSections(lines []textLine) []mdSection {
 	var sections []mdSection
 	var stack []string
 	current := mdSection{heading: ""}
+	inFence := false
 
 	for _, line := range lines {
-		if level, title, ok := parseHeading(line.text); ok {
-			if len(current.lines) > 0 {
-				sections = append(sections, current)
-			}
-			stack = updateHeadingStack(stack, level, title)
-			current = mdSection{heading: strings.Join(stack, " > "), lines: []textLine{line}}
+		if isFenceDelimiter(line.text) {
+			inFence = !inFence
+			current.lines = append(current.lines, line)
 			continue
+		}
+		if !inFence {
+			if level, title, ok := parseHeading(line.text); ok {
+				if len(current.lines) > 0 {
+					sections = append(sections, current)
+				}
+				stack = updateHeadingStack(stack, level, title)
+				current = mdSection{heading: strings.Join(stack, " > "), lines: []textLine{line}}
+				continue
+			}
 		}
 		current.lines = append(current.lines, line)
 	}
@@ -171,6 +179,11 @@ func splitMarkdownSections(lines []textLine) []mdSection {
 		sections = append(sections, current)
 	}
 	return sections
+}
+
+func isFenceDelimiter(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
 }
 
 func parseHeading(line string) (int, string, bool) {

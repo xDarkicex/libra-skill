@@ -137,3 +137,23 @@ func TestCRUDRejectsUnsafeResourceAndCollectionNames(t *testing.T) {
 		}
 	}
 }
+
+func TestResourceGetMissingSectionReturnsNotFoundExit3(t *testing.T) {
+	root := t.TempDir()
+	mustRunJSONData(t, "create", "sec-kb", "--root", root, "--kind", "knowledge", "--description", "Section test", "--json")
+	src := filepath.Join(t.TempDir(), "guide.md")
+	if err := os.WriteFile(src, []byte("# Intro\nHello.\n"), 0o644); err != nil {
+		t.Fatalf("write guide: %v", err)
+	}
+	mustRunJSONData(t, "resource", "add", "sec-kb", "--root", root, "--id", "guide", "--name", "guide.md", "--path", src, "--json")
+
+	code, _, stderr := run(t, "resource", "get", "sec-kb", "guide", "--root", root, "--mode", "section", "--section", "NoSuchSection", "--json")
+	if code != 3 {
+		t.Fatalf("missing section exit code = %d, want 3 (stderr: %s)", code, stderr)
+	}
+	errEnv := envelope(t, stderr)
+	errObj := errEnv["error"].(map[string]any)
+	if errObj["kind"] != "notfound" {
+		t.Fatalf("error.kind = %v, want notfound", errObj["kind"])
+	}
+}

@@ -68,3 +68,42 @@ func TestHydrateRejectsEscapingDraftSourcePaths(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownChunkingAndHydrationIgnoreFencedCodeComments(t *testing.T) {
+	dir := t.TempDir()
+	doc := "# Real Heading\n" +
+		"```bash\n" +
+		"# not a heading\n" +
+		"echo hi\n" +
+		"```\n" +
+		"~~~python\n" +
+		"## also not a heading\n" +
+		"print(1)\n" +
+		"~~~\n" +
+		"## Second Real Heading\n" +
+		"Body text.\n"
+	hash, err := PutObject(dir, []byte(doc))
+	if err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+	res := model.Resource{ID: "doc", Name: "doc.md", Kind: model.ResourceReference, MediaType: "text/markdown", Indexed: true, SHA256: hash}
+
+	chunks := ChunkResource(res, []byte(doc))
+	if len(chunks) != 2 {
+		t.Fatalf("ChunkResource produced %d chunks, want 2: %+v", len(chunks), chunks)
+	}
+	if chunks[0].Section != "Real Heading" || chunks[1].Section != "Real Heading > Second Real Heading" {
+		t.Fatalf("unexpected chunk sections: %q, %q", chunks[0].Section, chunks[1].Section)
+	}
+
+	sec, err := HydrateResource(dir, res, "", HydrateRequest{Section: "Real Heading", MaxBytes: 1024})
+	if err != nil {
+		t.Fatalf("HydrateResource(Real Heading): %v", err)
+	}
+	if !strings.Contains(sec.Content, "# not a heading") || !strings.Contains(sec.Content, "## also not a heading") {
+		t.Fatalf("fenced comments should remain inside Real Heading section: %q", sec.Content)
+	}
+	if _, err := HydrateResource(dir, res, "", HydrateRequest{Section: "not a heading"}); !errors.Is(err, ErrSectionNotFound) {
+		t.Fatalf("missing section err = %v, want ErrSectionNotFound", err)
+	}
+}

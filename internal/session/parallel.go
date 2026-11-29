@@ -140,12 +140,10 @@ func commitForkFanout(sess *Session, snap *publishedSnapshot, req NextRequest, e
 	sess.addActiveNodes(targetIDs...)
 	sess.StepCount += len(targets)
 
-	first := targets[0]
 	return &NextResult{
 		SessionID:   sess.SessionID,
 		Revision:    sess.Revision + 1,
 		Status:      sess.Status,
-		Node:        &first,
 		Nodes:       targets,
 		ActiveNodes: sess.activeFrontier(),
 		Resources:   boundNodesResources(targets, snap.resources),

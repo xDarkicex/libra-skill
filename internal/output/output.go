@@ -144,6 +144,7 @@ func (p *Printer) writeText(out *bufio.Writer, res Result) error {
 // writeEnvelope writes an envelope as indented JSON.
 func (p *Printer) writeEnvelope(out *bufio.Writer, envelope Envelope) error {
 	encoder := json.NewEncoder(out)
+	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(envelope)
 }

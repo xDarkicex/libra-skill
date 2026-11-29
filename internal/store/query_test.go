@@ -117,10 +117,22 @@ func TestVersionedFTSSearchOverNodesAndChunks(t *testing.T) {
 	}
 	for _, h := range hits {
 		if h.Kind == "resource" && h.Section == "Advisory Locks" && h.StartLine == 1 {
+			if h.Score <= 0 {
+				t.Fatalf("expected positive FTS score, got %v", h.Score)
+			}
 			return
 		}
 	}
 	t.Fatalf("expected resource_chunks hit with section 'Advisory Locks', got %+v", hits)
+}
+
+func TestNumericFloatHandlesFloat32(t *testing.T) {
+	if got, ok := numericFloat(float32(0.5)); !ok || got != 0.5 {
+		t.Fatalf("numericFloat(float32(0.5)) = %v, %v, want 0.5, true", got, ok)
+	}
+	if got := extractSearchScore(nil); got != 0 {
+		t.Fatalf("extractSearchScore(nil) = %v, want 0", got)
+	}
 }
 
 func TestComputePublishedContentHashDetectsNodeTampering(t *testing.T) {

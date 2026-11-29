@@ -153,3 +153,18 @@ func TestTextModeWritesTheFailureKind(t *testing.T) {
 		t.Fatalf("stderr = %q", got)
 	}
 }
+
+func TestJSONOutputDoesNotHTMLEscapeAngleBrackets(t *testing.T) {
+	var out, errOut bytes.Buffer
+	printer := NewPrinter(&out, &errOut, true)
+	if err := printer.OK("start", Result{Data: map[string]any{"hint": "a -> b <id> & c"}}); err != nil {
+		t.Fatalf("OK: %v", err)
+	}
+	raw := out.String()
+	if strings.Contains(raw, `\u003c`) || strings.Contains(raw, `\u003e`) || strings.Contains(raw, `\u0026`) {
+		t.Fatalf("JSON output HTML-escaped angle brackets/ampersand: %s", raw)
+	}
+	if !strings.Contains(raw, `"a -> b <id> & c"`) {
+		t.Fatalf("JSON output missing literal string: %s", raw)
+	}
+}

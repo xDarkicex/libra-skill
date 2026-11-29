@@ -231,7 +231,22 @@ func runSessionsList(cmd *cobra.Command, opts *options) error {
 		return mapSessionError(err)
 	}
 	payload := map[string]any{"count": len(items), "sessions": items}
-	return writeOK(cmd, opts, "sessions list", payload, fmt.Sprintf("%d session(s)", len(items)))
+	return writeOK(cmd, opts, "sessions list", payload, renderSessionsList(items))
+}
+
+func renderSessionsList(items []*session.Session) string {
+	if len(items) == 0 {
+		return "no sessions"
+	}
+	lines := make([]string, 0, len(items))
+	for _, s := range items {
+		nodes := s.CurrentNode
+		if len(s.ActiveNodes) > 0 {
+			nodes = strings.Join(s.ActiveNodes, ",")
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\tactive=%s\tsteps=%d/%d", s.SessionID, s.SkillName, s.Status, nodes, s.StepCount, s.MaxSteps))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func runSessionsShow(cmd *cobra.Command, opts *options, sessID string) error {

@@ -19,6 +19,9 @@ const DefaultHydrateMaxBytes = 64 * 1024
 // ErrPathEscape is returned when a draft resource SourcePath escapes the skill directory.
 var ErrPathEscape = errors.New("resource path escapes skill directory")
 
+// ErrSectionNotFound is returned when a requested Markdown heading section does not exist.
+var ErrSectionNotFound = errors.New("section not found")
+
 // Resource hydration modes (§6).
 const (
 	HydrateMetadata = "metadata"
@@ -254,6 +257,7 @@ type sectionScanState struct {
 	sb             strings.Builder
 	matchedHeading string
 	inSection      bool
+	inFence        bool
 	truncated      bool
 	lineNum        int
 	byteOffset     int
@@ -279,7 +283,7 @@ func scanMarkdownSection(r *bufio.Reader, res model.Resource, wantLower string, 
 		}
 	}
 	if !st.inSection {
-		return nil, fmt.Errorf("section %q not found in resource %q", origTarget, res.Name)
+		return nil, fmt.Errorf("%w: %q in resource %q", ErrSectionNotFound, origTarget, res.Name)
 	}
 	text := st.sb.String()
 	return &HydrateResult{
@@ -296,23 +300,36 @@ func scanMarkdownSection(r *bufio.Reader, res model.Resource, wantLower string, 
 }
 
 func (st *sectionScanState) consumeLine(line string, wantLower string, maxBytes int) bool {
-	if level, title, isH := parseHeading(line); isH {
-		if st.inSection {
+	if isFenceDelimiter(line) {
+		st.inFence = !st.inFence
+	} else if !st.inFence {
+		if stop := st.handleHeading(line, wantLower); stop {
 			return true
-		}
-		st.stack = updateHeadingStack(st.stack, level, title)
-		heading := strings.Join(st.stack, " > ")
-		if matchesSectionHeading(heading, wantLower) {
-			st.inSection = true
-			st.matchedHeading = heading
-			st.startLine = st.lineNum
-			st.startByte = st.byteOffset
 		}
 	}
 	if st.inSection {
 		st.endLine = st.lineNum
 		st.truncated = appendCapped(&st.sb, line, maxBytes)
 		return st.truncated
+	}
+	return false
+}
+
+func (st *sectionScanState) handleHeading(line string, wantLower string) bool {
+	level, title, isH := parseHeading(line)
+	if !isH {
+		return false
+	}
+	if st.inSection {
+		return true
+	}
+	st.stack = updateHeadingStack(st.stack, level, title)
+	heading := strings.Join(st.stack, " > ")
+	if matchesSectionHeading(heading, wantLower) {
+		st.inSection = true
+		st.matchedHeading = heading
+		st.startLine = st.lineNum
+		st.startByte = st.byteOffset
 	}
 	return false
 }

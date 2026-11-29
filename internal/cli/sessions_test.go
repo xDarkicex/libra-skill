@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/xDarkicex/libra-skill/internal/model"
@@ -123,5 +124,23 @@ func TestStartRejectsIncompatibleDependencyVersionConstraint(t *testing.T) {
 
 	if code, _, _ := run(t, "start", "auditor", "--root", root, "--json"); code == 0 {
 		t.Fatal("start must fail when required dependency version does not satisfy constraint")
+	}
+}
+
+func TestSessionsListHumanTextIncludesRowDetails(t *testing.T) {
+	root := t.TempDir()
+	setupPublishedCLIWorkflow(t, root, "wf")
+
+	startEnv := mustRunJSONEnvelope(t, "start", "wf", "--root", root, "--json")
+	sessID := startEnv["session_id"].(string)
+
+	code, stdout, stderr := run(t, "sessions", "list", "--root", root)
+	if code != 0 {
+		t.Fatalf("sessions list text exit=%d stderr=%s", code, stderr)
+	}
+	for _, want := range []string{sessID, "wf", "active", "active=n1"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("sessions list text output %q missing %q", stdout, want)
+		}
 	}
 }

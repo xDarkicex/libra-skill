@@ -96,7 +96,7 @@ func hitsFromNodeResults(res *libravdb.SearchResults) []SearchHit {
 			ID:      id,
 			Title:   metaStr(r.Metadata, "title"),
 			Snippet: makeSnippet(metaStr(r.Metadata, "instructions"), 240),
-			Score:   metaFloat(r.Metadata, "score"),
+			Score:   extractSearchScore(r),
 		})
 	}
 	return out
@@ -122,10 +122,23 @@ func hitsFromChunkResults(res *libravdb.SearchResults) []SearchHit {
 			StartLine:    metaInt(r.Metadata, "start_line"),
 			EndLine:      metaInt(r.Metadata, "end_line"),
 			Snippet:      makeSnippet(metaStr(r.Metadata, "content"), 240),
-			Score:        metaFloat(r.Metadata, "score"),
+			Score:        extractSearchScore(r),
 		})
 	}
 	return out
+}
+
+func extractSearchScore(r *libravdb.SearchResult) float64 {
+	if r == nil {
+		return 0
+	}
+	if s := metaFloat(r.Metadata, "score"); s > 0 {
+		return s
+	}
+	if r.Score > 0 {
+		return float64(r.Score)
+	}
+	return 0
 }
 
 func sortSearchHits(hits []SearchHit) {

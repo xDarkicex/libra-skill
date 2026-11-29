@@ -75,6 +75,9 @@ func TestParallelForkJoinLifecycleAndResume(t *testing.T) {
 	if len(fanout.Nodes) != 2 || len(fanout.ActiveNodes) != 2 {
 		t.Fatalf("expected 2 parallel nodes, got nodes=%d active=%v", len(fanout.Nodes), fanout.ActiveNodes)
 	}
+	if fanout.Node != nil {
+		t.Fatalf("fork fanout should not duplicate first node in Node field, got %+v", fanout.Node)
+	}
 
 	// 2. Resume exposes both active parallel nodes.
 	resumed, err := Resume(ctx, sStore, sid, 0)

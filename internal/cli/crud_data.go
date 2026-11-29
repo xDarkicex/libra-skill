@@ -64,6 +64,9 @@ func runResourceGet(cmd *cobra.Command, opts *options, skillName string, resRef 
 		if errors.Is(err, store.ErrPathEscape) {
 			return errs.Refused("%v", err)
 		}
+		if errors.Is(err, store.ErrSectionNotFound) {
+			return errs.NotFound("%v", err)
+		}
 		return errs.Config("%v", err)
 	}
 	text := fmt.Sprintf("%s (%s) mode=%s", res.Name, res.Kind, hydrated.Mode)
