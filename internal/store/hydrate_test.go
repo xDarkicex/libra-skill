@@ -55,6 +55,54 @@ func TestHydrateRangeAndSection(t *testing.T) {
 	}
 }
 
+func TestHydrateVerifiesPublishedObjectBeforeReadingBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		req  HydrateRequest
+	}{
+		{name: "content", req: HydrateRequest{Mode: HydrateContent, MaxBytes: 1}},
+		{name: "range", req: HydrateRequest{Mode: HydrateRange, Lines: "1:1", MaxBytes: 32}},
+		{name: "section", req: HydrateRequest{Mode: HydrateSection, Section: "Locks", MaxBytes: 32}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, res := setupHydrateFixture(t)
+			path, err := ObjectPath(dir, res.SHA256)
+			if err != nil {
+				t.Fatalf("ObjectPath: %v", err)
+			}
+			if err := os.WriteFile(path, []byte("corrupted object bytes"), 0o600); err != nil {
+				t.Fatalf("corrupt object: %v", err)
+			}
+			if _, err := HydrateResource(dir, res, "", tt.req); !errors.Is(err, ErrObjectIntegrity) {
+				t.Fatalf("HydrateResource err = %v, want ErrObjectIntegrity", err)
+			}
+		})
+	}
+}
+
+func TestHydrateRejectsSymlinkedPublishedObject(t *testing.T) {
+	dir, res := setupHydrateFixture(t)
+	path, err := ObjectPath(dir, res.SHA256)
+	if err != nil {
+		t.Fatalf("ObjectPath: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove object: %v", err)
+	}
+	outside := filepath.Join(t.TempDir(), "object")
+	content := []byte("# Locks\nLine two.\n\n## Advisory\nAdvisory locks are fast.\nLine six.\n")
+	if err := os.WriteFile(outside, content, 0o600); err != nil {
+		t.Fatalf("write outside object: %v", err)
+	}
+	if err := os.Symlink(outside, path); err != nil {
+		t.Fatalf("symlink object: %v", err)
+	}
+	if _, err := HydrateResource(dir, res, "", HydrateRequest{Mode: HydrateContent}); !errors.Is(err, ErrObjectIntegrity) {
+		t.Fatalf("HydrateResource err = %v, want ErrObjectIntegrity", err)
+	}
+}
+
 func TestHydrateRejectsEscapingDraftSourcePaths(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.txt")

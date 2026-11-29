@@ -3,7 +3,9 @@ package store
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,9 @@ import (
 
 // MaxChunkBytes is the deterministic cap for one searchable resource chunk (§6).
 const MaxChunkBytes = 4096
+
+// ErrObjectIntegrity reports a missing, symlinked, or hash-mismatched object.
+var ErrObjectIntegrity = errors.New("object integrity check failed")
 
 // ObjectPath returns the canonical path for a sha256 object under dir.
 // It rejects malformed hashes so path traversal is impossible.
@@ -43,12 +48,21 @@ func ValidSHA256(hash string) bool {
 func PutObject(dir string, data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
-	target, err := ObjectPath(dir, hash)
+	target, err := ensureObjectParent(dir, hash)
 	if err != nil {
 		return "", err
 	}
-	if fileExists(target) {
+	if _, err := os.Lstat(target); err == nil {
+		file, err := openVerifiedObject(dir, hash)
+		if err != nil {
+			return "", err
+		}
+		if err := file.Close(); err != nil {
+			return "", fmt.Errorf("close existing object %s: %w", hash, err)
+		}
 		return hash, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("inspect object %s: %w", hash, err)
 	}
 	if err := writeFileAtomic(target, data); err != nil {
 		return "", fmt.Errorf("store object %s: %w", hash, err)
@@ -58,19 +72,151 @@ func PutObject(dir string, data []byte) (string, error) {
 
 // GetObject reads an immutable object from dir and verifies its SHA-256.
 func GetObject(dir string, hash string) ([]byte, error) {
-	target, err := ObjectPath(dir, hash)
+	file, err := openObjectFile(dir, hash)
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(target)
+	defer file.Close()
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return nil, fmt.Errorf("read object %s: %w", hash, err)
 	}
 	sum := sha256.Sum256(data)
 	if hex.EncodeToString(sum[:]) != hash {
-		return nil, fmt.Errorf("object %s failed integrity check", hash)
+		return nil, fmt.Errorf("%w: object %s failed SHA-256 verification", ErrObjectIntegrity, hash)
 	}
 	return data, nil
+}
+
+func ensureObjectParent(dir string, hash string) (string, error) {
+	if !ValidSHA256(hash) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidHash, hash)
+	}
+	root, err := resolveObjectRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	current := root
+	for _, part := range []string{ObjectsDir, ObjectsSHA256Dir, hash[:2]} {
+		current = filepath.Join(current, part)
+		if err := ensureObjectDirectory(current); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(current, hash), nil
+}
+
+func resolveObjectRoot(dir string) (string, error) {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("%w: resolve object root: %v", ErrObjectIntegrity, err)
+	}
+	return root, nil
+}
+
+func ensureObjectDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if mkdirErr := os.Mkdir(path, 0o755); mkdirErr != nil && !errors.Is(mkdirErr, os.ErrExist) {
+			return fmt.Errorf("create object directory %q: %w", path, mkdirErr)
+		}
+		info, err = os.Lstat(path)
+	}
+	if err != nil {
+		return fmt.Errorf("inspect object directory %q: %w", path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("%w: unsafe object directory %q", ErrObjectIntegrity, path)
+	}
+	return nil
+}
+
+func objectFilePath(dir string, hash string) (string, error) {
+	if !ValidSHA256(hash) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidHash, hash)
+	}
+	root, err := resolveObjectRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	current := root
+	parts := []string{ObjectsDir, ObjectsSHA256Dir, hash[:2], hash}
+	for i, part := range parts {
+		current = filepath.Join(current, part)
+		if err := validateObjectPathComponent(current, i < len(parts)-1); err != nil {
+			return "", err
+		}
+	}
+	return current, nil
+}
+
+func validateObjectPathComponent(path string, directory bool) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("%w: inspect object path %q: %v", ErrObjectIntegrity, path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: symlink in object path %q", ErrObjectIntegrity, path)
+	}
+	if directory && !info.IsDir() {
+		return fmt.Errorf("%w: non-directory in object path %q", ErrObjectIntegrity, path)
+	}
+	if !directory && !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: object is not a regular file %q", ErrObjectIntegrity, path)
+	}
+	return nil
+}
+
+func openObjectFile(dir string, hash string) (*os.File, error) {
+	path, err := objectFilePath(dir, hash)
+	if err != nil {
+		return nil, err
+	}
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("%w: inspect object %q: %v", ErrObjectIntegrity, hash, err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("read object %s: %w", hash, err)
+	}
+	if err := verifyOpenedObject(file, before, hash); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func verifyOpenedObject(file *os.File, before os.FileInfo, hash string) error {
+	after, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("%w: stat object %q: %v", ErrObjectIntegrity, hash, err)
+	}
+	if !os.SameFile(before, after) || !after.Mode().IsRegular() {
+		return fmt.Errorf("%w: object changed while opening %q", ErrObjectIntegrity, hash)
+	}
+	return nil
+}
+
+func openVerifiedObject(dir string, hash string) (*os.File, error) {
+	file, err := openObjectFile(dir, hash)
+	if err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("read object %s for verification: %w", hash, err)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != hash {
+		_ = file.Close()
+		return nil, fmt.Errorf("%w: object %s failed SHA-256 verification", ErrObjectIntegrity, hash)
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("rewind object %s: %w", hash, err)
+	}
+	return file, nil
 }
 
 // IsSearchableMediaType reports whether a resource media type is eligible for

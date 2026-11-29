@@ -111,6 +111,71 @@ func TestObjectStorePutGetAndChunkResource(t *testing.T) {
 	}
 }
 
+func TestPutObjectValidatesExistingObjectBeforeDeduplicating(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(*testing.T, string, []byte)
+		wantErr bool
+	}{
+		{name: "valid object is deduplicated", prepare: keepExistingObject},
+		{name: "corrupt object is rejected", prepare: corruptExistingObject, wantErr: true},
+		{name: "symlinked object is rejected", prepare: symlinkExistingObject, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertObjectDedup(t, tt.prepare, tt.wantErr)
+		})
+	}
+}
+
+func assertObjectDedup(t *testing.T, prepare func(*testing.T, string, []byte), wantErr bool) {
+	t.Helper()
+	dir := t.TempDir()
+	content := []byte("stable object payload")
+	hash, err := PutObject(dir, content)
+	if err != nil {
+		t.Fatalf("initial PutObject: %v", err)
+	}
+	path, err := ObjectPath(dir, hash)
+	if err != nil {
+		t.Fatalf("ObjectPath: %v", err)
+	}
+	prepare(t, path, content)
+	got, err := PutObject(dir, content)
+	if wantErr {
+		if !errors.Is(err, ErrObjectIntegrity) {
+			t.Fatalf("PutObject err = %v, want ErrObjectIntegrity", err)
+		}
+		return
+	}
+	if err != nil || got != hash {
+		t.Fatalf("PutObject = (%q, %v), want (%q, nil)", got, err, hash)
+	}
+}
+
+func keepExistingObject(t *testing.T, _ string, _ []byte) { t.Helper() }
+
+func corruptExistingObject(t *testing.T, path string, _ []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("tampered payload"), 0o600); err != nil {
+		t.Fatalf("corrupt object: %v", err)
+	}
+}
+
+func symlinkExistingObject(t *testing.T, path string, content []byte) {
+	t.Helper()
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove object: %v", err)
+	}
+	outside := filepath.Join(t.TempDir(), "object")
+	if err := os.WriteFile(outside, content, 0o600); err != nil {
+		t.Fatalf("write symlink target: %v", err)
+	}
+	if err := os.Symlink(outside, path); err != nil {
+		t.Fatalf("symlink object: %v", err)
+	}
+}
+
 func setupAuditorDraft(t *testing.T, root string) (string, *registry.Cache) {
 	t.Helper()
 	dir := registry.SkillDirPath(root, "auditor")

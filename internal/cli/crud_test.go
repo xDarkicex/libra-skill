@@ -1,10 +1,15 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/xDarkicex/libra-skill/internal/registry"
+	"github.com/xDarkicex/libra-skill/internal/store"
 )
 
 func TestNodeEdgeAndDepCRUDNonUpsertAndGraph(t *testing.T) {
@@ -88,6 +93,38 @@ func TestResourceAndCollectionCRUDAndHydrationBounds(t *testing.T) {
 	mustRunJSONData(t, "collection", "remove", "kb", "lock_rules", "--root", root, "--json")
 	if code, _, _ := run(t, "collection", "get", "kb", "lock_rules", "--root", root, "--json"); code != 3 {
 		t.Fatalf("get removed collection exit code = %d, want 3", code)
+	}
+}
+
+func TestResourceGetRejectsCorruptPublishedObject(t *testing.T) {
+	root := t.TempDir()
+	name := "corrupt-resource"
+	mustRunJSONData(t, "create", name, "--root", root, "--kind", "knowledge", "--description", "Corrupt resource", "--json")
+
+	content := []byte("# Guide\nTrusted reference text.\n")
+	source := filepath.Join(t.TempDir(), "guide.md")
+	if err := os.WriteFile(source, content, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	mustRunJSONData(t, "resource", "add", name, "--root", root, "--id", "guide", "--name", "guide.md", "--kind", "reference", "--path", source, "--json")
+	mustRunJSONData(t, "commit", name, "--root", root, "--base", "0", "--version", "1.0.0", "--json")
+
+	sum := sha256.Sum256(content)
+	hash := hex.EncodeToString(sum[:])
+	objectPath, err := store.ObjectPath(registry.SkillDirPath(root, name), hash)
+	if err != nil {
+		t.Fatalf("ObjectPath: %v", err)
+	}
+	if err := os.WriteFile(objectPath, []byte("corrupted published content"), 0o600); err != nil {
+		t.Fatalf("corrupt published object: %v", err)
+	}
+
+	code, _, stderr := run(t, "resource", "get", name, "guide", "--root", root, "--mode", "content", "--json")
+	if code != 6 {
+		t.Fatalf("corrupt resource get exit code = %d, want 6 (stderr: %s)", code, stderr)
+	}
+	if !strings.Contains(stderr, "integrity") {
+		t.Fatalf("corrupt resource get error = %q, want integrity failure", stderr)
 	}
 }
 

@@ -95,12 +95,23 @@ func HydrateResource(dir string, res model.Resource, sourcePath string, req Hydr
 	if mode == HydrateMetadata {
 		return &HydrateResult{Resource: res, Mode: HydrateMetadata}, nil
 	}
+	if mode == HydratePath {
+		path, err := resolveContainedResourceFile(dir, res, sourcePath)
+		if err != nil {
+			return nil, err
+		}
+		return &HydrateResult{Resource: res, Mode: HydratePath, Path: path}, nil
+	}
+	if ValidSHA256(res.SHA256) {
+		f, err := openVerifiedObject(dir, res.SHA256)
+		if err != nil {
+			return nil, err
+		}
+		return hydrateFromOpenFile(f, res, mode, req, maxBytes)
+	}
 	path, err := resolveContainedResourceFile(dir, res, sourcePath)
 	if err != nil {
 		return nil, err
-	}
-	if mode == HydratePath {
-		return &HydrateResult{Resource: res, Mode: HydratePath, Path: path}, nil
 	}
 	return hydrateFromFile(path, res, mode, req, maxBytes)
 }
@@ -120,7 +131,7 @@ func normalizeHydrateMode(req HydrateRequest) string {
 
 func resolveContainedResourceFile(dir string, res model.Resource, sourcePath string) (string, error) {
 	if ValidSHA256(res.SHA256) {
-		return ObjectPath(dir, res.SHA256)
+		return objectFilePath(dir, res.SHA256)
 	}
 	if sourcePath == "" {
 		return "", fmt.Errorf("resource %q has no stored object or working path", res.ID)
@@ -133,6 +144,10 @@ func hydrateFromFile(path string, res model.Resource, mode string, req HydrateRe
 	if err != nil {
 		return nil, err
 	}
+	return hydrateFromOpenFile(f, res, mode, req, maxBytes)
+}
+
+func hydrateFromOpenFile(f *os.File, res model.Resource, mode string, req HydrateRequest, maxBytes int) (*HydrateResult, error) {
 	defer f.Close()
 
 	switch mode {
