@@ -153,9 +153,9 @@ func TestMatchSkillsExclusiveDoesNotSuppressOtherExclusive(t *testing.T) {
 }
 
 func TestComputeIDFAndScoreCandidate(t *testing.T) {
-	docs := []map[string]struct{}{
-		{"go": {}, "benchmark": {}},
-		{"go": {}, "profile": {}},
+	docs := [][]string{
+		{"go", "benchmark"},
+		{"go", "profile"},
 	}
 	idf := computeIDF(docs)
 	if got, want := idf["go"], 1.0; got != want {
@@ -173,5 +173,30 @@ func TestComputeIDFAndScoreCandidate(t *testing.T) {
 	}
 	if got := scoreCandidate(docs[0], nil, idf); got != 0 {
 		t.Fatalf("scoreCandidate with empty query = %v, want 0", got)
+	}
+}
+
+func TestUniqueTokens(t *testing.T) {
+	tests := []struct {
+		name  string
+		input []string
+		want  []string
+	}{
+		{name: "duplicates preserve first occurrence", input: []string{"go", "go", "bench", "go"}, want: []string{"go", "bench"}},
+		{name: "empty", input: nil, want: nil},
+		{name: "unique input", input: []string{"go", "bench"}, want: []string{"go", "bench"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := uniqueTokens(append([]string(nil), test.input...))
+			if len(got) != len(test.want) {
+				t.Fatalf("uniqueTokens() = %v, want %v", got, test.want)
+			}
+			for i := range got {
+				if got[i] != test.want[i] {
+					t.Fatalf("uniqueTokens() = %v, want %v", got, test.want)
+				}
+			}
+		})
 	}
 }

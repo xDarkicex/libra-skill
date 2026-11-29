@@ -141,15 +141,10 @@ func finalizeTier1Only(hits []tier1Hit, limit int) []MatchHit {
 
 func rankWithIntent(pool []MatchCandidate, tier1 []tier1Hit, suppressed map[string]bool, intent string, hasFile bool, limit int) []MatchHit {
 	qTokens := tokenizeLexical(intent)
-	// Reuse each candidate's tokens for IDF and scoring instead of tokenizing twice.
-	docs := make([]map[string]struct{}, len(pool))
+	// Small token vocabularies are cheaper to keep in slices than per-candidate maps.
+	docs := make([][]string, len(pool))
 	for i, c := range pool {
-		tokens := candidateTokens(c)
-		doc := make(map[string]struct{}, len(tokens))
-		for _, token := range tokens {
-			doc[token] = struct{}{}
-		}
-		docs[i] = doc
+		docs[i] = uniqueTokens(candidateTokens(c))
 	}
 	idf := computeIDF(docs)
 	tier1ByName := make(map[string]tier1Hit, len(tier1))
@@ -165,7 +160,7 @@ func rankWithIntent(pool []MatchCandidate, tier1 []tier1Hit, suppressed map[stri
 
 func partitionIntentCandidates(
 	pool []MatchCandidate,
-	docs []map[string]struct{},
+	docs [][]string,
 	tier1 map[string]tier1Hit,
 	suppressed map[string]bool,
 	qTokens []string,
@@ -291,10 +286,10 @@ func writeGlobChar(sb *strings.Builder, c byte) {
 
 // --- Tier-2 Lexical Scorer (token overlap + English stemming + IDF) ---
 
-func computeIDF(docs []map[string]struct{}) map[string]float64 {
+func computeIDF(docs [][]string) map[string]float64 {
 	df := map[string]int{}
 	for _, doc := range docs {
-		for tok := range doc {
+		for _, tok := range doc {
 			df[tok]++
 		}
 	}
@@ -306,20 +301,18 @@ func computeIDF(docs []map[string]struct{}) map[string]float64 {
 	return idf
 }
 
-func scoreCandidate(doc map[string]struct{}, qTokens []string, idf map[string]float64) float64 {
+func scoreCandidate(doc, qTokens []string, idf map[string]float64) float64 {
 	if len(qTokens) == 0 {
 		return 0
 	}
 	var score float64
-	seenQ := map[string]bool{}
-	for _, qt := range qTokens {
-		if seenQ[qt] {
+	for i, qt := range qTokens {
+		if containsToken(qTokens[:i], qt) {
 			continue
 		}
-		if _, ok := doc[qt]; !ok {
+		if !containsToken(doc, qt) {
 			continue
 		}
-		seenQ[qt] = true
 		w := idf[qt]
 		if w == 0 {
 			w = 1.0
@@ -327,6 +320,26 @@ func scoreCandidate(doc map[string]struct{}, qTokens []string, idf map[string]fl
 		score += w
 	}
 	return score
+}
+
+func uniqueTokens(tokens []string) []string {
+	unique := tokens[:0]
+	for _, token := range tokens {
+		if containsToken(unique, token) {
+			continue
+		}
+		unique = append(unique, token)
+	}
+	return unique
+}
+
+func containsToken(tokens []string, target string) bool {
+	for _, token := range tokens {
+		if token == target {
+			return true
+		}
+	}
+	return false
 }
 
 func candidateTokens(c MatchCandidate) []string {
