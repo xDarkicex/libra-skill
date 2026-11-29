@@ -107,3 +107,20 @@ func TestMarkdownChunkingAndHydrationIgnoreFencedCodeComments(t *testing.T) {
 		t.Fatalf("missing section err = %v, want ErrSectionNotFound", err)
 	}
 }
+
+func TestHydrateSectionMatchesInlineBackticks(t *testing.T) {
+	dir := t.TempDir()
+	doc := "# Types\n## Generics, `any`, and Tags\nUse generics.\n"
+	hash, err := PutObject(dir, []byte(doc))
+	if err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+	res := model.Resource{ID: "types", Name: "types.md", Kind: model.ResourceReference, MediaType: "text/markdown", SHA256: hash}
+	got, err := HydrateResource(dir, res, "", HydrateRequest{Section: "Generics, any, and Tags", MaxBytes: 256})
+	if err != nil {
+		t.Fatalf("HydrateResource backtick heading: %v", err)
+	}
+	if !strings.Contains(got.Content, "Use generics.") {
+		t.Fatalf("content = %q, want 'Use generics.'", got.Content)
+	}
+}

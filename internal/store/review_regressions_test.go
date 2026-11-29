@@ -299,3 +299,17 @@ func TestRollbackPreservesMonotonicDraftRev(t *testing.T) {
 		t.Fatalf("DraftRev regressed: before=%d, after=%d", beforeRollback.DraftRev, afterRollback.DraftRev)
 	}
 }
+
+func TestRemoveJournalIfExists(t *testing.T) {
+	dir := t.TempDir()
+	if err := removeJournalIfExists(dir); err != nil {
+		t.Fatalf("removeJournalIfExists(missing) = %v, want nil", err)
+	}
+	jPath := PublishJournalPath(dir)
+	if err := os.MkdirAll(filepath.Join(jPath, "nonempty"), 0o755); err != nil {
+		t.Fatalf("mkdir journal dir: %v", err)
+	}
+	if err := removeJournalIfExists(dir); err == nil {
+		t.Fatal("removeJournalIfExists(non-empty dir) = nil, want error")
+	}
+}

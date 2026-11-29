@@ -245,7 +245,7 @@ func hydrateLineRangeStream(f *os.File, res model.Resource, spec string, maxByte
 }
 
 func hydrateSectionStream(f *os.File, res model.Resource, target string, maxBytes int) (*HydrateResult, error) {
-	want := strings.ToLower(strings.TrimSpace(target))
+	want := normalizeHeadingMatch(target)
 	if want == "" {
 		return nil, fmt.Errorf("section hydration requires --section")
 	}
@@ -347,8 +347,12 @@ func appendCapped(sb *strings.Builder, line string, maxBytes int) bool {
 	return true
 }
 
+func normalizeHeadingMatch(s string) string {
+	return strings.ToLower(strings.TrimSpace(strings.ReplaceAll(s, "`", "")))
+}
+
 func matchesSectionHeading(heading string, wantLower string) bool {
-	h := strings.ToLower(strings.TrimSpace(heading))
+	h := normalizeHeadingMatch(heading)
 	if h == wantLower {
 		return true
 	}

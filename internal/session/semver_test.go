@@ -10,21 +10,21 @@ func TestMatchConstraintSemverEdgeCases(t *testing.T) {
 		want       bool
 		wantErr    bool
 	}{
-		{"prerelease less than release", "1.0.0-alpha.1", ">=1.0.0", false, false},
-		{"prerelease not matched by caret release", "1.1.0-alpha.1", "^1.0.0", false, false},
-		{"prerelease not matched by caret upper", "2.0.0-alpha.1", "^1.0.0", false, false},
-		{"prerelease matched by prerelease caret same core", "1.0.0-alpha.2", "^1.0.0-alpha.1", true, false},
-		{"prerelease ordering alpha.1 vs alpha.2", "1.0.0-alpha.1", ">=1.0.0-alpha.2", false, false},
-		{"exact prerelease match", "1.0.0-rc.1", "=1.0.0-rc.1", true, false},
-		{"build metadata ignored in exact", "1.2.3+build.42", "1.2.3", true, false},
-		{"build metadata ignored in caret", "1.2.3+sha.abc", "^1.2.0", true, false},
-		{"two-part version accepted", "1.2", "^1.0.0", true, false},
-		{"two-part constraint accepted", "1.2.5", "~1.2", true, false},
-		{"zero-major caret minor bump", "0.2.5", "^0.2.0", true, false},
-		{"zero-major caret blocks next minor", "0.3.0", "^0.2.0", false, false},
-		{"zero-zero caret patch only", "0.0.4", "^0.0.3", false, false},
-		{"invalid version errors", "not-a-semver", "^1.0.0", false, true},
-		{"invalid constraint errors", "1.0.0", "^bad", false, true},
+		{name: "prerelease less than release", version: "1.0.0-alpha.1", constraint: ">=1.0.0", want: false, wantErr: false},
+		{name: "prerelease not matched by caret release", version: "1.1.0-alpha.1", constraint: "^1.0.0", want: false, wantErr: false},
+		{name: "prerelease not matched by caret upper", version: "2.0.0-alpha.1", constraint: "^1.0.0", want: false, wantErr: false},
+		{name: "prerelease matched by prerelease caret same core", version: "1.0.0-alpha.2", constraint: "^1.0.0-alpha.1", want: true, wantErr: false},
+		{name: "prerelease ordering alpha.1 vs alpha.2", version: "1.0.0-alpha.1", constraint: ">=1.0.0-alpha.2", want: false, wantErr: false},
+		{name: "exact prerelease match", version: "1.0.0-rc.1", constraint: "=1.0.0-rc.1", want: true, wantErr: false},
+		{name: "build metadata ignored in exact", version: "1.2.3+build.42", constraint: "1.2.3", want: true, wantErr: false},
+		{name: "build metadata ignored in caret", version: "1.2.3+sha.abc", constraint: "^1.2.0", want: true, wantErr: false},
+		{name: "two-part version accepted", version: "1.2", constraint: "^1.0.0", want: true, wantErr: false},
+		{name: "two-part constraint accepted", version: "1.2.5", constraint: "~1.2", want: true, wantErr: false},
+		{name: "zero-major caret minor bump", version: "0.2.5", constraint: "^0.2.0", want: true, wantErr: false},
+		{name: "zero-major caret blocks next minor", version: "0.3.0", constraint: "^0.2.0", want: false, wantErr: false},
+		{name: "zero-zero caret patch only", version: "0.0.4", constraint: "^0.0.3", want: false, wantErr: false},
+		{name: "invalid version errors", version: "not-a-semver", constraint: "^1.0.0", want: false, wantErr: true},
+		{name: "invalid constraint errors", version: "1.0.0", constraint: "^bad", want: false, wantErr: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

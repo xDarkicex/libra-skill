@@ -229,7 +229,7 @@ func resolveDependencies(ctx context.Context, deps []model.Dependency, resolver 
 		p, err := resolver(ctx, dep)
 		if err != nil {
 			if dep.Kind == model.DepDependsOn {
-				return nil, nil, fmt.Errorf("%w: %s: %v", ErrDependencyUnresolved, dep.TargetSkill, err)
+				return nil, nil, fmt.Errorf("%w: %s: %w", ErrDependencyUnresolved, dep.TargetSkill, err)
 			}
 			unresolvedOpt = append(unresolvedOpt, dep.TargetSkill)
 			continue

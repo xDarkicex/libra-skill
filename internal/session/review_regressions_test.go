@@ -182,3 +182,17 @@ func TestPruneAcquiresLockAndPreservesLockInode(t *testing.T) {
 		t.Fatalf("lock file should remain to preserve inode stability: %v", err)
 	}
 }
+
+func TestResolveDependenciesWrapsUnderlyingError(t *testing.T) {
+	sentinel := errors.New("registry offline")
+	deps := []model.Dependency{{ID: "d1", Kind: model.DepDependsOn, TargetSkill: "pg-locks"}}
+	_, _, err := resolveDependencies(context.Background(), deps, func(context.Context, model.Dependency) (PinnedDep, error) {
+		return PinnedDep{}, sentinel
+	})
+	if !errors.Is(err, ErrDependencyUnresolved) {
+		t.Fatalf("err = %v, want ErrDependencyUnresolved", err)
+	}
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("err = %v, want underlying sentinel preserved via %%w", err)
+	}
+}

@@ -27,17 +27,17 @@ func TestValidateAndRewriteSQLBoundary(t *testing.T) {
 		name string
 		sql  string
 	}{
-		{"multi-statement", "SELECT * FROM lock_rules; DROP TABLE lock_rules"},
-		{"line comment", "SELECT * FROM lock_rules -- comment"},
-		{"block comment", "SELECT /* hidden */ * FROM lock_rules"},
-		{"dml delete", "DELETE FROM lock_rules"},
-		{"ddl drop", "DROP TABLE lock_rules"},
-		{"caller as of", "SELECT * FROM lock_rules AS OF LSN 1"},
-		{"system collection", "SELECT * FROM publications"},
-		{"comma join system collection", "SELECT * FROM lock_rules, publications"},
-		{"comma join aliased system collection", "SELECT * FROM lock_rules a, skill b"},
-		{"disallowed function", "SELECT read_file('/etc/passwd') FROM lock_rules"},
-		{"cypher merge", "MERGE (n) RETURN n"},
+		{name: "multi-statement", sql: "SELECT * FROM lock_rules; DROP TABLE lock_rules"},
+		{name: "line comment", sql: "SELECT * FROM lock_rules -- comment"},
+		{name: "block comment", sql: "SELECT /* hidden */ * FROM lock_rules"},
+		{name: "dml delete", sql: "DELETE FROM lock_rules"},
+		{name: "ddl drop", sql: "DROP TABLE lock_rules"},
+		{name: "caller as of", sql: "SELECT * FROM lock_rules AS OF LSN 1"},
+		{name: "system collection", sql: "SELECT * FROM publications"},
+		{name: "comma join system collection", sql: "SELECT * FROM lock_rules, publications"},
+		{name: "comma join aliased system collection", sql: "SELECT * FROM lock_rules a, skill b"},
+		{name: "disallowed function", sql: "SELECT read_file('/etc/passwd') FROM lock_rules"},
+		{name: "cypher merge", sql: "MERGE (n) RETURN n"},
 	}
 	for _, tc := range refused {
 		if _, err := ValidateAndRewriteSQL(tc.sql, allowed, 42); !errors.Is(err, ErrSQLRefused) {

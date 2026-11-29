@@ -96,7 +96,8 @@ func assertEnvelopeError(t *testing.T, env map[string]any, wantCode int) {
 	if !ok {
 		t.Fatalf("error = %v, want object", env["error"])
 	}
-	if int(errObj["code"].(float64)) != wantCode {
+	code, ok := errObj["code"].(float64)
+	if !ok || int(code) != wantCode {
 		t.Fatalf("error.code = %v, want %d", errObj["code"], wantCode)
 	}
 	if errObj["kind"] != errs.Kind(wantCode) {

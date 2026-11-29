@@ -183,8 +183,17 @@ func executePublishCommit(
 	if err := finalizeDraftAfterPublish(dir, draft, skill, staged.resources); err != nil {
 		return nil, err
 	}
-	_ = os.Remove(PublishJournalPath(dir))
+	if err := removeJournalIfExists(dir); err != nil {
+		return nil, err
+	}
 	return &PublishResult{Publication: pub, Skill: skill, Entry: entry}, nil
+}
+
+func removeJournalIfExists(dir string) error {
+	if err := os.Remove(PublishJournalPath(dir)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove publish journal: %w", err)
+	}
+	return nil
 }
 
 // RecoverPublication reconciles an interrupted publication journal (§5.2).
@@ -215,7 +224,9 @@ func recoverUnlocked(ctx context.Context, dir string, cache *registry.Cache, pro
 	if err := updateRegistryIdempotent(cache, projectOverlay, journal.Entry, journal.ExpectedBase); err != nil {
 		return false, err
 	}
-	_ = os.Remove(PublishJournalPath(dir))
+	if err := removeJournalIfExists(dir); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 
@@ -225,7 +236,9 @@ func recoverObjectsStaged(ctx context.Context, dir string, cache *registry.Cache
 		return false, err
 	}
 	if !committed {
-		_ = os.Remove(PublishJournalPath(dir))
+		if err := removeJournalIfExists(dir); err != nil {
+			return false, err
+		}
 		return true, nil
 	}
 	journal.LSN = lsn
@@ -237,7 +250,9 @@ func recoverObjectsStaged(ctx context.Context, dir string, cache *registry.Cache
 	if err := updateRegistryIdempotent(cache, projectOverlay, journal.Entry, journal.ExpectedBase); err != nil {
 		return false, err
 	}
-	_ = os.Remove(PublishJournalPath(dir))
+	if err := removeJournalIfExists(dir); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 

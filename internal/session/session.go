@@ -353,12 +353,15 @@ func (s *Store) removeSessionDataUnlocked(id string) error {
 	if err != nil {
 		return err
 	}
-	scratchDir, _ := s.ScratchDir(id)
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	scratchDir, err := s.ScratchDir(id)
+	if err != nil {
 		return err
 	}
-	if scratchDir != "" {
-		_ = os.RemoveAll(scratchDir)
+	if err := os.RemoveAll(scratchDir); err != nil {
+		return fmt.Errorf("remove session scratch %q: %w", scratchDir, err)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }

@@ -46,8 +46,8 @@ func TestSessionCLIEndToEndWorkflow(t *testing.T) {
 	setupPublishedCLIWorkflow(t, root, "wf")
 
 	startEnv := mustRunJSONEnvelope(t, "start", "wf", "--root", root, "--json")
-	sessID := startEnv["session_id"].(string)
-	if sessID == "" || startEnv["session_revision"] != float64(1) {
+	sessID := mustStringField(t, startEnv, "session_id")
+	if startEnv["session_revision"] != float64(1) {
 		t.Fatalf("unexpected start envelope: %v", startEnv)
 	}
 
@@ -91,6 +91,15 @@ func mustRunJSONEnvelope(t *testing.T, args ...string) map[string]any {
 		t.Fatalf("command %v: exit code = %d (stderr: %s)", args, code, stderr)
 	}
 	return envelope(t, stdout)
+}
+
+func mustStringField(t *testing.T, m map[string]any, key string) string {
+	t.Helper()
+	val, ok := m[key].(string)
+	if !ok || val == "" {
+		t.Fatalf("%s = %v, want non-empty string", key, m[key])
+	}
+	return val
 }
 
 func TestStartRejectsIncompatibleDependencyVersionConstraint(t *testing.T) {
