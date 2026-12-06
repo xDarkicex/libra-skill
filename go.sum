@@ -52,8 +52,8 @@ github.com/xDarkicex/libravdb v1.6.20 h1:DPipwUtwVcMFZXcoF51V4bOeOc8siwZ17U3EM2I
 github.com/xDarkicex/libravdb v1.6.20/go.mod h1:IJ9JRBM5YOBLhHVUD1nTA2Fo6dW6O4zUMraB7X+5xEk=
 github.com/xDarkicex/libravdb v1.6.27 h1:mse3faXqgi3xEZ16Ddkvg4VLduBsn8dwpsNpcPTkXL4=
 github.com/xDarkicex/libravdb v1.6.27/go.mod h1:ZfKg1kFd2g0DcQ/ZqKyAtooBDyhIlhX5SrAb6Y4xSr0=
-github.com/xDarkicex/libravdb v1.6.29 h1:azHlCaZzwz0Pcu+qxlskH2Xx9G92UnYK3UMewH2u56E=
-github.com/xDarkicex/libravdb v1.6.29/go.mod h1:ZfKg1kFd2g0DcQ/ZqKyAtooBDyhIlhX5SrAb6Y4xSr0=
+github.com/xDarkicex/libravdb v1.6.30 h1:uxZ8BhXtacYMW4VYTgqf2bByD5KfBkly+sOnzMJa2Jk=
+github.com/xDarkicex/libravdb v1.6.30/go.mod h1:ZfKg1kFd2g0DcQ/ZqKyAtooBDyhIlhX5SrAb6Y4xSr0=
 github.com/xDarkicex/memory v1.2.9 h1:qFCugJbwf47bA/gcua5AfscR+6950qeipefjkljDtUw=
 github.com/xDarkicex/memory v1.2.9/go.mod h1:ucTTiUZMrWXY/nDFkyLMlQ7BnO3qCmG2P2BMJKOSdGc=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
