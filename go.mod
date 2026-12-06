@@ -6,7 +6,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
 	github.com/xDarkicex/lexer v0.1.13
-	github.com/xDarkicex/libravdb v1.6.28
+	github.com/xDarkicex/libravdb v1.6.29
 	golang.org/x/mod v0.37.0
 	gopkg.in/yaml.v3 v3.0.1
 )
