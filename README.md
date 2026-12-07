@@ -1,10 +1,11 @@
 <div align="center">
 
+<img src="assets/readme-banner.png" alt="Connected knowledge nodes flowing into durable storage" width="100%">
+
 # libra-skill
 
 **Versioned, queryable knowledge and durable workflow state for AI coding agents — shipped as a single Go CLI.**
 
-[![CI](https://github.com/xDarkicex/libra-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/xDarkicex/libra-skill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.25.7+-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![Protocol](https://img.shields.io/badge/protocol-v1_JSON-2ea44f)](#agent-protocol-and-exit-codes)
