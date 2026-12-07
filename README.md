@@ -2,8 +2,6 @@
 
 <img src="assets/readme-banner.png" alt="Connected knowledge nodes flowing into durable storage" width="100%">
 
-# libra-skill
-
 **Versioned, queryable knowledge and durable workflow state for AI coding agents — shipped as a single Go CLI.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
