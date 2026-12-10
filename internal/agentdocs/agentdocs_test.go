@@ -267,3 +267,18 @@ func TestSyncRefusesTrailingAndDuplicateFences(t *testing.T) {
 		})
 	}
 }
+
+func TestBlockDocumentsCoreRetrievalCommands(t *testing.T) {
+	block := Block()
+	for _, want := range []string{
+		"resource get",
+		"collection list",
+		"libra-skill search",
+		"libra-skill script",
+		"never read `~/.libra-skill`",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("Block() missing %q", want)
+		}
+	}
+}

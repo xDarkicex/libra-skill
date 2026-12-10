@@ -149,20 +149,29 @@ func runSearch(cmd *cobra.Command, opts *options, query string) error {
 	if err != nil {
 		return mapStoreError(err)
 	}
+	stripHitContent(hits)
 	payload := map[string]any{"skill": skillName, "lsn": lsn, "count": len(hits), "hits": hits}
 	return writeOK(cmd, opts, "search", payload, fmt.Sprintf("%d search hit(s)", len(hits)))
+}
+
+func stripHitContent(hits []store.SearchHit) {
+	for i := range hits {
+		hits[i].Content = ""
+	}
 }
 
 // --- context ---
 
 // ContextResult is the bounded read-only projection returned by context.
 type ContextResult struct {
-	Skill     string            `json:"skill"`
-	LSN       uint64            `json:"lsn"`
-	Nodes     []model.Node      `json:"nodes,omitempty"`
-	Resources []model.Resource  `json:"resources,omitempty"`
-	Hits      []store.SearchHit `json:"hits,omitempty"`
-	Truncated bool              `json:"truncated,omitempty"`
+	Skill       string            `json:"skill"`
+	LSN         uint64            `json:"lsn"`
+	Nodes       []model.Node      `json:"nodes,omitempty"`
+	Resources   []model.Resource  `json:"resources,omitempty"`
+	Collections []string          `json:"collections,omitempty"`
+	Hits        []store.SearchHit `json:"hits,omitempty"`
+	Hint        string            `json:"hint,omitempty"`
+	Truncated   bool              `json:"truncated,omitempty"`
 }
 
 func runContext(cmd *cobra.Command, opts *options) error {
@@ -207,28 +216,65 @@ func resolveContextSkill(opts *options, skillName, sessID string) (string, error
 func buildContextResult(ctx context.Context, st *store.Store, skillName, query string, lsn uint64, maxBytes int) (*ContextResult, error) {
 	res := &ContextResult{Skill: skillName, LSN: lsn}
 	if strings.TrimSpace(query) != "" {
-		hits, err := st.Search(ctx, query, lsn, 20)
-		if err != nil {
+		if err := populateContextQuery(ctx, st, res, query, lsn); err != nil {
 			return nil, err
 		}
-		res.Hits = hits
 	} else {
-		nodes, err := st.NodesAtLSN(ctx, lsn)
-		if err != nil {
+		if err := populateContextOverview(ctx, st, res, lsn); err != nil {
 			return nil, err
 		}
-		resources, err := st.ResourcesAtLSN(ctx, lsn)
-		if err != nil {
-			return nil, err
-		}
-		res.Nodes = nodes
-		res.Resources = resources
 	}
 	if maxBytes <= 0 {
 		maxBytes = store.DefaultHydrateMaxBytes
 	}
 	capContextResult(res, maxBytes)
 	return res, nil
+}
+
+func populateContextQuery(ctx context.Context, st *store.Store, res *ContextResult, query string, lsn uint64) error {
+	hits, err := st.Search(ctx, query, lsn, 20)
+	if err != nil {
+		return err
+	}
+	res.Hits = hits
+	if len(hits) > 0 {
+		return nil
+	}
+	return populateEmptyQueryGuidance(ctx, st, res, lsn)
+}
+
+func populateEmptyQueryGuidance(ctx context.Context, st *store.Store, res *ContextResult, lsn uint64) error {
+	cols, err := st.UserCollectionNames(ctx)
+	if err != nil {
+		return err
+	}
+	resources, err := st.ResourcesAtLSN(ctx, lsn)
+	if err != nil {
+		return err
+	}
+	res.Collections = cols
+	res.Resources = resources
+	res.Hint = "no hits matched query; use 'libra-skill query <skill> --collection <name>' for collections or 'libra-skill resource get <skill> <id> --mode content' for references"
+	return nil
+}
+
+func populateContextOverview(ctx context.Context, st *store.Store, res *ContextResult, lsn uint64) error {
+	nodes, err := st.NodesAtLSN(ctx, lsn)
+	if err != nil {
+		return err
+	}
+	resources, err := st.ResourcesAtLSN(ctx, lsn)
+	if err != nil {
+		return err
+	}
+	cols, err := st.UserCollectionNames(ctx)
+	if err != nil {
+		return err
+	}
+	res.Nodes = nodes
+	res.Resources = resources
+	res.Collections = cols
+	return nil
 }
 
 func capContextResult(res *ContextResult, maxBytes int) {
@@ -241,6 +287,11 @@ func capContextResult(res *ContextResult, maxBytes int) {
 }
 
 func trimContextSlices(res *ContextResult, maxBytes int) {
+	for i := len(res.Hits) - 1; i >= 0 && !contextFits(res, maxBytes); i-- {
+		if res.Hits[i].Content != "" {
+			res.Hits[i].Content = ""
+		}
+	}
 	for len(res.Hits) > 0 && !contextFits(res, maxBytes) {
 		res.Hits = res.Hits[:len(res.Hits)-1]
 	}

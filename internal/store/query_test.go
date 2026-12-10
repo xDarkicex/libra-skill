@@ -126,6 +126,68 @@ func TestVersionedFTSSearchOverNodesAndChunks(t *testing.T) {
 	t.Fatalf("expected resource_chunks hit with section 'Advisory Locks', got %+v", hits)
 }
 
+func TestSearchFallbackMultiTopicSymbolsAndCollections(t *testing.T) {
+	ctx := context.Background()
+	dir, pub1 := setupKnowledgeQueryFixture(t)
+	st, err := OpenExisting(ctx, dir, "pg-kb")
+	if err != nil {
+		t.Fatalf("OpenExisting: %v", err)
+	}
+	defer st.Close()
+
+	// Multi-topic query fails strict AND, succeeds via Pass 2 OR fallback across nodes, chunks, and collections.
+	hits, err := st.Search(ctx, "advisory locks, DROP TABLE, nonexistenttopic", pub1.Publication.LSN, 20)
+	if err != nil {
+		t.Fatalf("Search multi-topic: %v", err)
+	}
+	seenKind := map[string]bool{}
+	for _, h := range hits {
+		seenKind[h.Kind] = true
+		if h.Kind == "collection" && h.Collection != "lock_rules" {
+			t.Errorf("unexpected collection hit %+v", h)
+		}
+	}
+	for _, want := range []string{"node", "resource", "collection"} {
+		if !seenKind[want] {
+			t.Errorf("expected hit kind %q in %+v", want, hits)
+		}
+	}
+
+	// Punctuation / kebab-case query ("@advisory-locks" previously broke websearch_to_tsquery).
+	symHits, err := st.Search(ctx, "@advisory-locks", pub1.Publication.LSN, 10)
+	if err != nil || len(symHits) == 0 {
+		t.Fatalf("Search symbol/kebab = %+v, err=%v", symHits, err)
+	}
+
+	// Title search matches node title.
+	titleHits, err := st.Search(ctx, "Lock Contention", pub1.Publication.LSN, 10)
+	if err != nil || len(titleHits) == 0 {
+		t.Fatalf("Search node title = %+v, err=%v", titleHits, err)
+	}
+
+	// Unmatched query returns empty slice cleanly.
+	emptyHits, err := st.Search(ctx, "zzzzunmatchedtoken", pub1.Publication.LSN, 10)
+	if err != nil || len(emptyHits) != 0 {
+		t.Fatalf("Search unmatched = %+v, err=%v", emptyHits, err)
+	}
+}
+
+func TestExtractFallbackTermsAndMatchTextTerms(t *testing.T) {
+	got := extractFallbackTerms("  @oob, alpine-csp, the AND for, x, alpine, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11  ")
+	if len(got) != maxFallbackTerms {
+		t.Fatalf("len(extractFallbackTerms) = %d, want %d (%v)", len(got), maxFallbackTerms, got)
+	}
+	if got[0] != "oob" || got[1] != "alpine" || got[2] != "csp" {
+		t.Fatalf("extractFallbackTerms prefix = %v", got[:3])
+	}
+	if s := matchTextTerms("DROP TABLE critical", []string{"drop", "missing"}, true); s != 0 {
+		t.Fatalf("strict match = %v, want 0", s)
+	}
+	if s := matchTextTerms("DROP TABLE critical", []string{"drop", "missing"}, false); s != 0.5 {
+		t.Fatalf("relaxed match = %v, want 0.5", s)
+	}
+}
+
 func TestNumericFloatHandlesFloat32(t *testing.T) {
 	if got, ok := numericFloat(float32(0.5)); !ok || got != 0.5 {
 		t.Fatalf("numericFloat(float32(0.5)) = %v, %v, want 0.5, true", got, ok)

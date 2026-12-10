@@ -463,6 +463,7 @@ Collection schemas and records participate in validation, `commit`, `AS OF LSN` 
   "completed_nodes": [],
   "node_results": {},
   "branch_history": [],
+  "script_runs": [],
   "verifications": [],
   "started_at": "2026-11-27T10:00:00Z",
   "updated_at": "2026-11-27T10:03:00Z",
@@ -484,10 +485,10 @@ Collection schemas and records participate in validation, `commit`, `AS OF LSN` 
    - **Terminal node (zero outgoing `next`/`branch` edges):** validates and stores `node_results[node_id]`, appends `node_id` to `completed_nodes`, and removes `node_id` from `active_nodes`. When `active_nodes` becomes empty, clears `current_node: ""` and transitions `status` from `active` to `ready_to_finish` (returning `terminal: true, status: "ready_to_finish"`). Calling `next` on a `ready_to_finish` session exits `4` (conflict).
    - Invalid results, non-active `--from` nodes, or invalid/ambiguous branches leave cursors, results, and session revision untouched.
 3. **Failure handling (`--status fail`):** If the current node has an eligible `on_failure` edge, advance along it. Otherwise transition status to `failed` — the session remains inspectable and resumable for diagnosis/recovery, and **does not** automatically run cleanup.
-4. **Verification (`verify`):** Validates `--artifact <path>` against the skill's package-level `OutputSchema` and records the verification outcome (`pass` | `fail`, artifact hash, timestamp, errors) in `session.verifications`. `verify` **never** finishes the session or runs cleanup; a failed verification leaves the session recoverable.
+4. **Verification (`verify`):** Validates `--artifact <path>` against the skill's package-level `OutputSchema` (supporting standard JSON Schema keywords including `minItems`, `const`, `not`, `allOf`, `anyOf`, `if`/`then`/`else`, plus optional `x-session-checks` rules that reconcile the artifact verdict against durably recorded `session.node_results` and `session.script_runs`). For skills opting into `x-evidence-bindings`, the artifact must equal the terminal report and match the intake mode. Every claimed pass binds the script and target to a planned JSON input or explicitly projected input fields. Verification uses the latest exact matching run's exit and top-level result. A sound artifact requires a passing receipt for each planned check. The runner records input digests and a top-level outcome before truncating diagnostic logs. Records of unfinished executions block verification. The command records the verification outcome (`pass` | `fail`, artifact hash, timestamp, errors) in `session.verifications`. `verify` **never** finishes the session or runs cleanup; a failed verification leaves the session recoverable.
 5. **Context recovery (`resume <session> [--max-bytes N]`):** Reconstructs a bounded recovery payload (identity/version, status, `current_node`, full `active_nodes` frontier when parallel branches are active, completed nodes, results, verifications, remaining budget, current instructions, and combined bound resources across active nodes) with no dependency on prior LLM conversation history.
 6. **Finalization (`finish` / `abort`):**
-   - `finish --session <id> [--force]` requires `status == "ready_to_finish"` (i.e., the workflow reached and completed a terminal node) AND, if the skill declares a package-level `OutputSchema`, at least one passing `verify` record. Calling `finish` while `active` or without required verification fails with conflict (`4`) unless `--force` is passed (which records `forced_finish: true` in the session audit trail). On success, `finish` transitions status to `finished` and runs the typed `CleanupPolicy`.
+   - `finish --session <id> [--force]` requires `status == "ready_to_finish"` (i.e., the workflow reached and completed a terminal node) AND, if the skill declares a package-level `OutputSchema`, at least one passing `verify` record. Calling `finish` while `active` or without required verification fails with conflict (`4`) unless `--force` is passed (which records `forced_finish: true` in the session audit trail). For skills opting into bound evidence, the latest verification must pass against the current script-run count and the artifact bytes must still match its verified hash. On success, `finish` transitions status to `finished` and runs the typed `CleanupPolicy`.
    - `abort --session <id>` explicitly terminates a session from any non-terminal status (`active`, `failed`, `ready_to_finish`), transitions status to `aborted`, and runs the typed `CleanupPolicy`.
    - Cleanup actions (e.g., `remove_session_scratch`, `release_session_resource`) must be idempotent; if an external side effect is uncertain after crash, record `cleanup_state: "indeterminate"` rather than claiming success.
 
@@ -514,7 +515,11 @@ Tier 3  semantic        bounded top-k JSON -> host LLM       host selects & call
    - **Neither `--file` nor `--intent`:** Return `always` skills only (use `list` or `index` for the full catalog).
 5. Return `id`, `skill_id`, `name`, `kind`, `description`, `version`, `triggers`, `score`, `reason` (`always` | `regex` | `glob` | `lexical`). Exit `0` even with zero matches.
 
-Inside a single open skill DB, `search <query> --skill <s>` and `context --query <text>` use `libraVDB` FTS (`to_tsvector`, `websearch_to_tsquery`, `ts_rank`) over `nodes.instructions` and the versioned `resource_chunks.content` collection (§6) at the resolved or session-pinned LSN.
+Inside a single open skill DB, `search <query> --skill <s>` and `context --query <text>` run two-stage lexical retrieval over `nodes` (`title` and `instructions`), versioned `resource_chunks` (§6), and user-defined collections (§8) at the resolved or session-pinned LSN:
+
+- **Pass 1 (strict):** `libraVDB` FTS (`to_tsvector`, `websearch_to_tsquery`, `ts_rank`) plus strict multi-term matching over node titles and user collection rows.
+- **Pass 2 (relaxed `OR` fallback):** when Pass 1 yields zero hits, punctuation and code symbols (such as `@` or `-`) are tokenized, stopwords are dropped, and the query is retried as a ranked `OR` search so multi-topic and identifier queries degrade gracefully instead of returning empty results.
+- `search` returns compact snippets; `context --query` hydrates full matched content up to `--max-bytes` and, when zero hits still match, returns available `collections`, `resources`, and a `hint` pointing to `query` and `resource get`.
 
 ---
 

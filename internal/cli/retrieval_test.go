@@ -37,14 +37,29 @@ func TestQuerySearchContextAndVerifyIntegrityCLI(t *testing.T) {
 		t.Fatalf("system collection SQL exit code = %d, want 5", code)
 	}
 
-	// Search + bounded context projection.
+	// Search + bounded context projection (including multi-topic OR fallback and empty-query guidance).
 	sData := mustRunJSONData(t, "search", "ACCESS EXCLUSIVE", "--root", root, "--skill", "pg-kb", "--json")
 	if sData["count"].(float64) < 1 {
 		t.Fatalf("search hits = %v, want >= 1", sData)
 	}
-	ctxData := mustRunJSONData(t, "context", "--root", root, "--skill", "pg-kb", "--query", "advisory lock", "--max-bytes", "2048", "--json")
-	if len(ctxData["hits"].([]any)) < 1 {
+	if firstHit := sData["hits"].([]any)[0].(map[string]any); firstHit["content"] != nil {
+		t.Fatalf("search hit should omit full content, got %v", firstHit)
+	}
+	multiData := mustRunJSONData(t, "search", "advisory-lock, DROP TABLE, nonexistent", "--root", root, "--skill", "pg-kb", "--json")
+	if multiData["count"].(float64) < 2 {
+		t.Fatalf("multi-topic fallback hits = %v, want >= 2", multiData)
+	}
+	ctxData := mustRunJSONData(t, "context", "--root", root, "--skill", "pg-kb", "--query", "advisory lock", "--max-bytes", "4096", "--json")
+	ctxHits := ctxData["hits"].([]any)
+	if len(ctxHits) < 1 {
 		t.Fatalf("context query hits = %v, want >= 1", ctxData)
+	}
+	if ctxHits[0].(map[string]any)["content"] == nil {
+		t.Fatalf("context query hit should hydrate content, got %v", ctxHits[0])
+	}
+	emptyCtx := mustRunJSONData(t, "context", "--root", root, "--skill", "pg-kb", "--query", "zzzzunmatchedtoken", "--max-bytes", "4096", "--json")
+	if emptyCtx["hint"] == nil || len(emptyCtx["collections"].([]any)) != 1 || len(emptyCtx["resources"].([]any)) != 1 {
+		t.Fatalf("empty context query should return hint, collections, and resources, got %v", emptyCtx)
 	}
 
 	// verify-integrity passes, then fails (exit 6) when an immutable object is tampered.
