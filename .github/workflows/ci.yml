@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  logiccheck-go127:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.27.1
+          cache: true
+          cache-dependency-path: skills/formal-logic-audit/tools/logiccheck/go.sum
+      - name: Test logiccheck
+        working-directory: skills/formal-logic-audit/tools/logiccheck
+        run: go test ./...
+      - name: Build and smoke-test Go 1.27 extraction
+        run: skills/formal-logic-audit/tools/logiccheck/build.sh /tmp/logiccheck
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install gocyclo
+        run: go install github.com/fzipp/gocyclo/cmd/gocyclo@latest
+      - name: Vet
+        run: go vet ./...
+      - name: Complexity gate (CC < 10)
+        run: gocyclo -over 9 .
+      - name: Test with race detector
+        run: go test -race -count=1 ./...
+      - name: Build
+        run: make build

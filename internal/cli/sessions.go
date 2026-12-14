@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -153,7 +152,7 @@ func parseResultPayload(raw string) (any, error) {
 		bytes = []byte(raw)
 	}
 	var val any
-	if err := json.Unmarshal(bytes, &val); err != nil {
+	if err := session.DecodeJSON(bytes, &val); err != nil {
 		return nil, errs.Usage("parse --result JSON: %v", err)
 	}
 	return val, nil

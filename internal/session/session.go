@@ -80,6 +80,22 @@ type VerificationRecord struct {
 	ArtifactSHA256 string   `json:"artifact_sha256"`
 	Errors         []string `json:"errors,omitempty"`
 	VerifiedAt     string   `json:"verified_at"`
+	ScriptRunCount int      `json:"script_run_count,omitempty"`
+}
+
+// ScriptRunRecord durably records one trusted script invocation attached to a
+// session so verify can reconcile final artifacts against actual script outcomes.
+type ScriptRunRecord struct {
+	ScriptName  string            `json:"script_name"`
+	SHA256      string            `json:"sha256"`
+	ExitCode    int               `json:"exit_code"`
+	Stdout      string            `json:"stdout,omitempty"`
+	Stderr      string            `json:"stderr,omitempty"`
+	DurationMS  int64             `json:"duration_ms"`
+	RanAt       string            `json:"ran_at"`
+	InputSHA256 string            `json:"input_sha256,omitempty"`
+	InputFields map[string]string `json:"input_fields,omitempty"`
+	Outcome     *ScriptOutcome    `json:"outcome,omitempty"`
 }
 
 // Session is the durable state of one workflow execution (§9.2).
@@ -107,6 +123,8 @@ type Session struct {
 	CompletedNodes     []string                   `json:"completed_nodes"`
 	NodeResults        map[string]any             `json:"node_results"`
 	BranchHistory      []BranchStep               `json:"branch_history"`
+	ScriptRuns         []ScriptRunRecord          `json:"script_runs,omitempty"`
+	PendingScriptRuns  int                        `json:"pending_script_runs,omitempty"`
 	Verifications      []VerificationRecord       `json:"verifications"`
 	ForcedFinish       bool                       `json:"forced_finish,omitempty"`
 	CleanupPolicy      []model.CleanupAction      `json:"cleanup_policy,omitempty"`
@@ -176,7 +194,7 @@ func (s *Store) Load(id string) (*Session, error) {
 		return nil, fmt.Errorf("read session %s: %w", id, err)
 	}
 	var sess Session
-	if err := json.Unmarshal(raw, &sess); err != nil {
+	if err := DecodeJSON(raw, &sess); err != nil {
 		return nil, fmt.Errorf("parse session %s: %w", id, err)
 	}
 	normalizeSession(&sess)

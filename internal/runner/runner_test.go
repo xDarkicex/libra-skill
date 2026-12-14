@@ -169,7 +169,7 @@ func TestSessionPinnedScriptSurvivesRepublish(t *testing.T) {
 		t.Fatalf("Publish v2: %v", err)
 	}
 
-	// Running with --session still executes pinned-v1 bytes!
+	// Running with --session still executes pinned-v1 bytes and logs ScriptRuns!
 	res, err := Run(ctx, ExecRequest{
 		Root: root, SkillDir: dir, SkillName: "pinned-s", ScriptName: "helper.sh",
 		SessionID: started.Session.SessionID,
@@ -177,6 +177,11 @@ func TestSessionPinnedScriptSurvivesRepublish(t *testing.T) {
 	if err != nil || strings.TrimSpace(res.Stdout) != "pinned-v1" {
 		t.Fatalf("session-pinned script = %+v, err=%v; want pinned-v1", res, err)
 	}
+	sessAfter, err := sStore.Load(started.Session.SessionID)
+	if err != nil {
+		t.Fatalf("load session: %v", err)
+	}
+	assertRecordedScriptExit(t, sessAfter, 0)
 
 	// Verify session scratch dir has owner-only 0700 permissions.
 	scratch, _ := sStore.ScratchDir(started.Session.SessionID)
@@ -214,5 +219,39 @@ func TestKillProcessGroupHandlesNilAndExitedProcess(t *testing.T) {
 	}
 	if err := killProcessGroup(cmd); err != nil {
 		t.Fatalf("killProcessGroup(exited) = %v, want nil (ESRCH ignored)", err)
+	}
+}
+
+func TestRunnerRecordsNonZeroSessionScriptExit(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	dir, pub := publishScriptSkill(t, root, "nz-s", model.ModeReadOnly, "#!/bin/sh\necho '{\"status\":\"indeterminate\"}'\nexit 3\n", true)
+	hash := pub.Publication.ResourceManifest["helper"]
+	if _, err := NewTrustStore(root).Approve(pub.Skill.SkillID, "nz-s", "helper.sh", hash); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	sStore := session.NewStore(root)
+	started, err := session.Start(ctx, sStore, dir, "nz-s", session.StartOptions{})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	res, err := Run(ctx, ExecRequest{
+		Root: root, SkillDir: dir, SkillName: "nz-s", ScriptName: "helper.sh",
+		SessionID: started.Session.SessionID,
+	})
+	if !errors.Is(err, ErrScriptFailed) || res == nil || res.ExitCode != 3 {
+		t.Fatalf("expected ErrScriptFailed exit 3, got res=%+v err=%v", res, err)
+	}
+	loaded, err := sStore.Load(started.Session.SessionID)
+	if err != nil {
+		t.Fatalf("load session: %v", err)
+	}
+	assertRecordedScriptExit(t, loaded, 3)
+}
+
+func assertRecordedScriptExit(t *testing.T, sess *session.Session, wantExit int) {
+	t.Helper()
+	if len(sess.ScriptRuns) != 1 || sess.ScriptRuns[0].ExitCode != wantExit {
+		t.Fatalf("expected 1 recorded script run with exit %d, got %+v", wantExit, sess.ScriptRuns)
 	}
 }

@@ -38,6 +38,24 @@ func TestQuerySearchContextAndVerifyIntegrityCLI(t *testing.T) {
 	}
 
 	// Search + bounded context projection (including multi-topic OR fallback and empty-query guidance).
+	assertSearchAndContextCLI(t, root)
+
+	// verify-integrity passes, then fails (exit 6) when an immutable object is tampered.
+	viOK := mustRunJSONData(t, "verify-integrity", "--root", root, "--json")
+	if viOK["ok"] != true || viOK["objects_checked"] != float64(1) {
+		t.Fatalf("verify-integrity ok = %v", viOK)
+	}
+	manifest := pub["publication"].(map[string]any)["resource_manifest"].(map[string]any)
+	objHash := manifest["locks"].(string)
+	objPath, _ := store.ObjectPath(registry.SkillDirPath(root, "pg-kb"), objHash)
+	_ = os.WriteFile(objPath, []byte("tampered!"), 0o644)
+	if code, _, _ := run(t, "verify-integrity", "--root", root, "--json"); code != 6 {
+		t.Fatalf("tampered verify-integrity exit code = %d, want 6", code)
+	}
+}
+
+func assertSearchAndContextCLI(t *testing.T, root string) {
+	t.Helper()
 	sData := mustRunJSONData(t, "search", "ACCESS EXCLUSIVE", "--root", root, "--skill", "pg-kb", "--json")
 	if sData["count"].(float64) < 1 {
 		t.Fatalf("search hits = %v, want >= 1", sData)
@@ -51,28 +69,12 @@ func TestQuerySearchContextAndVerifyIntegrityCLI(t *testing.T) {
 	}
 	ctxData := mustRunJSONData(t, "context", "--root", root, "--skill", "pg-kb", "--query", "advisory lock", "--max-bytes", "4096", "--json")
 	ctxHits := ctxData["hits"].([]any)
-	if len(ctxHits) < 1 {
-		t.Fatalf("context query hits = %v, want >= 1", ctxData)
-	}
-	if ctxHits[0].(map[string]any)["content"] == nil {
-		t.Fatalf("context query hit should hydrate content, got %v", ctxHits[0])
+	if len(ctxHits) < 1 || ctxHits[0].(map[string]any)["content"] == nil {
+		t.Fatalf("context query hits = %v, want hydrated content", ctxHits)
 	}
 	emptyCtx := mustRunJSONData(t, "context", "--root", root, "--skill", "pg-kb", "--query", "zzzzunmatchedtoken", "--max-bytes", "4096", "--json")
 	if emptyCtx["hint"] == nil || len(emptyCtx["collections"].([]any)) != 1 || len(emptyCtx["resources"].([]any)) != 1 {
 		t.Fatalf("empty context query should return hint, collections, and resources, got %v", emptyCtx)
-	}
-
-	// verify-integrity passes, then fails (exit 6) when an immutable object is tampered.
-	viOK := mustRunJSONData(t, "verify-integrity", "--root", root, "--json")
-	if viOK["ok"] != true || viOK["objects_checked"] != float64(1) {
-		t.Fatalf("verify-integrity ok = %v", viOK)
-	}
-	manifest := pub["publication"].(map[string]any)["resource_manifest"].(map[string]any)
-	objHash := manifest["locks"].(string)
-	objPath, _ := store.ObjectPath(registry.SkillDirPath(root, "pg-kb"), objHash)
-	_ = os.WriteFile(objPath, []byte("tampered!"), 0o644)
-	if code, _, _ := run(t, "verify-integrity", "--root", root, "--json"); code != 6 {
-		t.Fatalf("tampered verify-integrity exit code = %d, want 6", code)
 	}
 }
 

@@ -135,8 +135,13 @@ func TestSearchFallbackMultiTopicSymbolsAndCollections(t *testing.T) {
 	}
 	defer st.Close()
 
-	// Multi-topic query fails strict AND, succeeds via Pass 2 OR fallback across nodes, chunks, and collections.
-	hits, err := st.Search(ctx, "advisory locks, DROP TABLE, nonexistenttopic", pub1.Publication.LSN, 20)
+	assertMultiTopicSearchHits(t, ctx, st, pub1.Publication.LSN)
+	assertSymbolTitleAndEmptySearch(t, ctx, st, pub1.Publication.LSN)
+}
+
+func assertMultiTopicSearchHits(t *testing.T, ctx context.Context, st *Store, lsn uint64) {
+	t.Helper()
+	hits, err := st.Search(ctx, "advisory locks, DROP TABLE, nonexistenttopic", lsn, 20)
 	if err != nil {
 		t.Fatalf("Search multi-topic: %v", err)
 	}
@@ -152,22 +157,17 @@ func TestSearchFallbackMultiTopicSymbolsAndCollections(t *testing.T) {
 			t.Errorf("expected hit kind %q in %+v", want, hits)
 		}
 	}
+}
 
-	// Punctuation / kebab-case query ("@advisory-locks" previously broke websearch_to_tsquery).
-	symHits, err := st.Search(ctx, "@advisory-locks", pub1.Publication.LSN, 10)
-	if err != nil || len(symHits) == 0 {
+func assertSymbolTitleAndEmptySearch(t *testing.T, ctx context.Context, st *Store, lsn uint64) {
+	t.Helper()
+	if symHits, err := st.Search(ctx, "@advisory-locks", lsn, 10); err != nil || len(symHits) == 0 {
 		t.Fatalf("Search symbol/kebab = %+v, err=%v", symHits, err)
 	}
-
-	// Title search matches node title.
-	titleHits, err := st.Search(ctx, "Lock Contention", pub1.Publication.LSN, 10)
-	if err != nil || len(titleHits) == 0 {
+	if titleHits, err := st.Search(ctx, "Lock Contention", lsn, 10); err != nil || len(titleHits) == 0 {
 		t.Fatalf("Search node title = %+v, err=%v", titleHits, err)
 	}
-
-	// Unmatched query returns empty slice cleanly.
-	emptyHits, err := st.Search(ctx, "zzzzunmatchedtoken", pub1.Publication.LSN, 10)
-	if err != nil || len(emptyHits) != 0 {
+	if emptyHits, err := st.Search(ctx, "zzzzunmatchedtoken", lsn, 10); err != nil || len(emptyHits) != 0 {
 		t.Fatalf("Search unmatched = %+v, err=%v", emptyHits, err)
 	}
 }

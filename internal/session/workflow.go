@@ -574,6 +574,10 @@ func matchPredicateEdges(outgoing []model.Edge, result any) (model.Edge, bool, e
 // Verify validates artifactPath against the pinned skill's OutputSchema and
 // records the result in the session. It NEVER finishes the session or runs cleanup (§9.3).
 func Verify(ctx context.Context, sStore *Store, sessionID string, artifactPath string) (*VerifyResult, error) {
+	artifactPath, err := filepath.Abs(artifactPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve artifact path: %w", err)
+	}
 	raw, err := os.ReadFile(artifactPath)
 	if err != nil {
 		return nil, fmt.Errorf("read artifact %q: %w", artifactPath, err)
@@ -583,7 +587,7 @@ func Verify(ctx context.Context, sStore *Store, sessionID string, artifactPath s
 
 	var parsed any
 	var parseErrs []string
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	if err := DecodeJSON(raw, &parsed); err != nil {
 		parseErrs = []string{fmt.Sprintf("invalid JSON artifact: %v", err)}
 	}
 
@@ -596,6 +600,7 @@ func Verify(ctx context.Context, sStore *Store, sessionID string, artifactPath s
 		errs := parseErrs
 		if len(errs) == 0 {
 			errs = ValidateJSONSchema(snap.skill.OutputSchema, parsed)
+			errs = append(errs, ValidateSessionEvidence(snap.skill.OutputSchema, s, parsed)...)
 		}
 		rec = VerificationRecord{
 			Passed:         len(errs) == 0,
@@ -603,6 +608,7 @@ func Verify(ctx context.Context, sStore *Store, sessionID string, artifactPath s
 			ArtifactSHA256: artHash,
 			Errors:         errs,
 			VerifiedAt:     nowRFC3339(),
+			ScriptRunCount: len(s.ScriptRuns),
 		}
 		s.Verifications = append(s.Verifications, rec)
 		return true, nil
@@ -759,8 +765,38 @@ func checkFinishPreconditions(sess *Session, outputSchema *model.JSONSchema, for
 		return fmt.Errorf("%w: session %s is %s, must reach a terminal node (ready_to_finish) before finish",
 			ErrSessionConflict, sess.SessionID, sess.Status)
 	}
+	if HasBoundEvidence(outputSchema) {
+		return checkBoundEvidenceFinish(outputSchema, sess)
+	}
 	if outputSchema != nil && !hasPassingVerification(sess.Verifications) {
 		return fmt.Errorf("%w: run verify before finish or pass --force", ErrVerificationRequired)
+	}
+	return nil
+}
+
+func checkBoundEvidenceFinish(schema *model.JSONSchema, sess *Session) error {
+	if err := checkBoundFinish(sess); err != nil {
+		return err
+	}
+	return recheckEvidenceFiles(schema, sess)
+}
+
+func checkBoundFinish(sess *Session) error {
+	n := len(sess.Verifications)
+	if sess.PendingScriptRuns != 0 || n == 0 {
+		return fmt.Errorf("%w: verify after all script runs complete", ErrVerificationRequired)
+	}
+	current := sess.Verifications[n-1]
+	if !current.Passed || current.ScriptRunCount != len(sess.ScriptRuns) {
+		return fmt.Errorf("%w: verify against current script evidence before finish", ErrVerificationRequired)
+	}
+	raw, err := os.ReadFile(current.ArtifactPath)
+	if err != nil {
+		return fmt.Errorf("%w: read verified artifact: %v", ErrVerificationRequired, err)
+	}
+	sum := sha256.Sum256(raw)
+	if "sha256:"+hex.EncodeToString(sum[:]) != current.ArtifactSHA256 {
+		return fmt.Errorf("%w: verify the changed artifact before finish", ErrVerificationRequired)
 	}
 	return nil
 }

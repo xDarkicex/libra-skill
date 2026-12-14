@@ -1,17 +1,23 @@
 package session
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/xDarkicex/libra-skill/internal/model"
 )
 
 // ValidateJSONSchema validates value against a JSON Schema document (object,
-// array, string, number, integer, boolean, null, required, properties, items,
-// enum). Returns an empty slice when valid.
+// array, string, number, integer, boolean, null, required, properties,
+// additionalProperties: false, items,
+// minItems, minLength, pattern, enum, const, not, allOf, anyOf, if/then/else). Returns an empty
+// slice when valid.
 func ValidateJSONSchema(schema *model.JSONSchema, value any) []string {
 	if schema == nil || len(*schema) == 0 {
 		return nil
@@ -20,24 +26,105 @@ func ValidateJSONSchema(schema *model.JSONSchema, value any) []string {
 }
 
 func validateValue(path string, schema map[string]any, value any) []string {
-	var errs []string
 	if wantType, ok := schema["type"].(string); ok {
 		if !matchesJSONType(wantType, value) {
 			return []string{fmt.Sprintf("%s: expected type %s", path, wantType)}
 		}
 	}
-	if enumVals, ok := schema["enum"].([]any); ok {
-		if !inSlice(value, enumVals) {
-			errs = append(errs, fmt.Sprintf("%s: value not in enum", path))
-		}
-	}
+	var errs []string
+	errs = append(errs, validateScalarConstraints(path, schema, value)...)
 	if obj, ok := value.(map[string]any); ok {
 		errs = append(errs, validateObject(path, schema, obj)...)
 	}
 	if arr, ok := value.([]any); ok {
 		errs = append(errs, validateArray(path, schema, arr)...)
 	}
+	errs = append(errs, validateSchemaCombinators(path, schema, value)...)
 	return errs
+}
+
+func validateScalarConstraints(path string, schema map[string]any, value any) []string {
+	var errs []string
+	if enumVals, ok := schema["enum"].([]any); ok {
+		if !inSlice(value, enumVals) {
+			errs = append(errs, fmt.Sprintf("%s: value not in enum", path))
+		}
+	}
+	if wantConst, hasConst := schema["const"]; hasConst {
+		if !valuesEqual(value, wantConst) {
+			errs = append(errs, fmt.Sprintf("%s: value does not match const %v", path, wantConst))
+		}
+	}
+	if str, ok := value.(string); ok {
+		errs = append(errs, validateStringConstraints(path, schema, str)...)
+	}
+	return errs
+}
+
+func validateStringConstraints(path string, schema map[string]any, value string) []string {
+	var errs []string
+	if min, ok := toFloat64(schema["minLength"]); ok && float64(utf8.RuneCountInString(value)) < min {
+		errs = append(errs, fmt.Sprintf("%s: expected at least %g characters", path, min))
+	}
+	if pattern, ok := schema["pattern"].(string); ok {
+		matches, err := regexp.MatchString(pattern, value)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: invalid schema pattern %q", path, pattern))
+		} else if !matches {
+			errs = append(errs, fmt.Sprintf("%s: value does not match pattern %q", path, pattern))
+		}
+	}
+	return errs
+}
+
+func validateSchemaCombinators(path string, schema map[string]any, value any) []string {
+	var errs []string
+	if notSub, ok := schema["not"].(map[string]any); ok {
+		if len(validateValue(path, notSub, value)) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: value must not match negated schema", path))
+		}
+	}
+	if allRaw, ok := schema["allOf"].([]any); ok {
+		for _, subRaw := range allRaw {
+			if sub, ok := subRaw.(map[string]any); ok {
+				errs = append(errs, validateValue(path, sub, value)...)
+			}
+		}
+	}
+	if anyRaw, ok := schema["anyOf"].([]any); ok {
+		if !matchesAnySubschema(path, anyRaw, value) {
+			errs = append(errs, fmt.Sprintf("%s: value matches none of anyOf schemas", path))
+		}
+	}
+	errs = append(errs, validateConditionalSchema(path, schema, value)...)
+	return errs
+}
+
+func matchesAnySubschema(path string, subs []any, value any) bool {
+	for _, subRaw := range subs {
+		sub, ok := subRaw.(map[string]any)
+		if ok && len(validateValue(path, sub, value)) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func validateConditionalSchema(path string, schema map[string]any, value any) []string {
+	ifSub, ok := schema["if"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	if len(validateValue(path, ifSub, value)) == 0 {
+		if thenSub, ok := schema["then"].(map[string]any); ok {
+			return validateValue(path, thenSub, value)
+		}
+		return nil
+	}
+	if elseSub, ok := schema["else"].(map[string]any); ok {
+		return validateValue(path, elseSub, value)
+	}
+	return nil
 }
 
 func validateObject(path string, schema map[string]any, obj map[string]any) []string {
@@ -47,10 +134,7 @@ func validateObject(path string, schema map[string]any, obj map[string]any) []st
 			errs = append(errs, fmt.Sprintf("%s.%s: required field missing", path, req))
 		}
 	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		return errs
-	}
+	props, _ := schema["properties"].(map[string]any)
 	for key, subRaw := range props {
 		val, exists := obj[key]
 		if !exists {
@@ -60,15 +144,35 @@ func validateObject(path string, schema map[string]any, obj map[string]any) []st
 			errs = append(errs, validateValue(path+"."+key, subSchema, val)...)
 		}
 	}
+	return append(errs, validateAdditionalProperties(path, schema, obj, props)...)
+}
+
+func validateAdditionalProperties(path string, schema, obj, props map[string]any) []string {
+	allowed, configured := schema["additionalProperties"].(bool)
+	if !configured || allowed {
+		return nil
+	}
+	var errs []string
+	for key := range obj {
+		if _, declared := props[key]; !declared {
+			errs = append(errs, fmt.Sprintf("%s.%s: additional property is not allowed", path, key))
+		}
+	}
+	slices.Sort(errs)
 	return errs
 }
 
 func validateArray(path string, schema map[string]any, arr []any) []string {
+	var errs []string
+	if minRaw, ok := schema["minItems"]; ok {
+		if minItems, ok := toFloat64(minRaw); ok && float64(len(arr)) < minItems {
+			errs = append(errs, fmt.Sprintf("%s: expected at least %d item(s), got %d", path, int(minItems), len(arr)))
+		}
+	}
 	itemSchema, ok := schema["items"].(map[string]any)
 	if !ok {
-		return nil
+		return errs
 	}
-	var errs []string
 	for i, elem := range arr {
 		errs = append(errs, validateValue(fmt.Sprintf("%s[%d]", path, i), itemSchema, elem)...)
 	}
@@ -217,6 +321,9 @@ func inSlice(target any, list []any) bool {
 
 func toFloat64(v any) (float64, bool) {
 	switch n := v.(type) {
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
 	case float64:
 		return n, true
 	case float32:

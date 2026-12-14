@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,7 @@ var (
 	ErrModeRefused       = errors.New("execution mode forbids non-read-only script")
 	ErrScriptTimeout     = errors.New("script exceeded wall-clock timeout")
 	ErrOutputCapExceeded = errors.New("script exceeded stdout/stderr capture limit")
+	ErrInputCapExceeded  = errors.New("script input exceeds its evidence binding limit")
 	ErrScriptFailed      = errors.New("script exited with non-zero status")
 )
 
@@ -89,7 +91,171 @@ func Run(ctx context.Context, req ExecRequest) (*ExecResult, error) {
 		return nil, err
 	}
 	defer cleanup()
-	return executeProcess(ctx, req, resolved, execPath)
+	evidence, err := prepareScriptEvidence(&req, resolved)
+	if err != nil {
+		return nil, err
+	}
+	defer evidence.cleanup()
+	res, runErr := executeProcess(ctx, req, resolved, execPath)
+	return res, errors.Join(runErr, recordSessionScriptRun(req, res, evidence))
+}
+
+const maxRecordedScriptOutput = 32 * 1024
+
+type scriptEvidence struct {
+	inputSHA256 string
+	inputFields map[string]string
+	bound       bool
+	inputPath   string
+}
+
+func (e scriptEvidence) cleanup() {
+	if e.inputPath != "" {
+		_ = os.Remove(e.inputPath) // best effort removal of the input snapshot
+	}
+}
+
+func prepareScriptEvidence(req *ExecRequest, resolved *resolvedScript) (scriptEvidence, error) {
+	if req.SessionID == "" || !session.HasBoundEvidence(resolved.skill.OutputSchema) {
+		return scriptEvidence{}, nil
+	}
+	e := scriptEvidence{bound: true}
+	limit := session.BoundScriptInputLimit(resolved.skill.OutputSchema, resolved.resource.Name)
+	raw, err := snapshotEvidenceInput(req, resolved.scratchDir, &e, limit)
+	if err != nil {
+		e.cleanup()
+		return scriptEvidence{}, err
+	}
+	e.inputSHA256, e.inputFields = session.FingerprintScriptInput(raw)
+	if err := beginBoundScriptRun(req); err != nil {
+		e.cleanup()
+		return scriptEvidence{}, err
+	}
+	return e, nil
+}
+
+func snapshotEvidenceInput(req *ExecRequest, scratchDir string, e *scriptEvidence, limit int64) ([]byte, error) {
+	argCount := len(req.Args)
+	if argCount == 1 && !strings.HasPrefix(req.Args[0], "--input=") {
+		if limit > 0 && int64(len(req.Args[0])) > limit {
+			return nil, evidenceInputCapError(limit)
+		}
+		return []byte(req.Args[0]), nil
+	}
+	var path string
+	switch {
+	case argCount == 1 && strings.HasPrefix(req.Args[0], "--input="):
+		path = strings.TrimPrefix(req.Args[0], "--input=")
+	case argCount == 2 && req.Args[0] == "--input":
+		path = req.Args[1]
+	default:
+		return nil, errors.New("a bound script requires one JSON argument or --input <file>")
+	}
+	return copyEvidenceInput(req, scratchDir, path, e, limit)
+}
+
+func copyEvidenceInput(req *ExecRequest, scratchDir, path string, e *scriptEvidence, limit int64) ([]byte, error) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(scratchDir, path)
+	}
+	raw, err := readEvidenceInput(path, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read script input: %w", err)
+	}
+	f, err := os.CreateTemp(scratchDir, "script-input-*.json")
+	if err != nil {
+		return nil, fmt.Errorf("create script input snapshot: %w", err)
+	}
+	e.inputPath = f.Name()
+	_, writeErr := f.Write(raw)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return nil, fmt.Errorf("write script input snapshot: %w", err)
+	}
+	req.Args = []string{"--input", e.inputPath}
+	return raw, nil
+}
+
+func readEvidenceInput(path string, limit int64) ([]byte, error) {
+	if limit == 0 {
+		return os.ReadFile(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(data)) > limit {
+		return nil, evidenceInputCapError(limit)
+	}
+	return data, err
+}
+
+func evidenceInputCapError(limit int64) error {
+	return fmt.Errorf("%w of %d bytes", ErrInputCapExceeded, limit)
+}
+
+func beginBoundScriptRun(req *ExecRequest) error {
+	sStore := session.NewStore(req.Root)
+	_, err := sStore.Mutate(req.SessionID, func(s *session.Session) (bool, error) {
+		switch s.Status {
+		case session.StatusActive, session.StatusReadyToFinish:
+			s.PendingScriptRuns++
+			return true, nil
+		default:
+			return false, fmt.Errorf("%w: cannot add evidence to a %s session", session.ErrSessionConflict, s.Status)
+		}
+	})
+	return err
+}
+
+func recordSessionScriptRun(req ExecRequest, res *ExecResult, evidence scriptEvidence) error {
+	if req.SessionID == "" || (res == nil && !evidence.bound) {
+		return nil
+	}
+	rec := makeScriptRunRecord(req, res, evidence)
+	sStore := session.NewStore(req.Root)
+	_, err := sStore.Mutate(req.SessionID, func(s *session.Session) (bool, error) {
+		if evidence.bound {
+			s.PendingScriptRuns--
+		}
+		s.ScriptRuns = append(s.ScriptRuns, rec)
+		return true, nil
+	})
+	if err != nil {
+		return fmt.Errorf("record session script evidence: %w", err)
+	}
+	return nil
+}
+
+func makeScriptRunRecord(req ExecRequest, res *ExecResult, evidence scriptEvidence) session.ScriptRunRecord {
+	rec := session.ScriptRunRecord{
+		ScriptName:  req.ScriptName,
+		ExitCode:    -1,
+		InputSHA256: evidence.inputSHA256,
+		InputFields: evidence.inputFields,
+		RanAt:       time.Now().UTC().Format(time.RFC3339),
+	}
+	if res == nil {
+		return rec
+	}
+	rec.ScriptName = res.ScriptName
+	rec.SHA256 = res.SHA256
+	rec.ExitCode = res.ExitCode
+	rec.Stdout = truncateScriptOutput(res.Stdout, maxRecordedScriptOutput)
+	rec.Stderr = truncateScriptOutput(res.Stderr, maxRecordedScriptOutput)
+	rec.DurationMS = res.DurationMS
+	if evidence.bound {
+		rec.Outcome = session.ReadScriptOutcome(res.Stdout)
+	}
+	return rec
+}
+
+func truncateScriptOutput(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return s[:limit]
 }
 
 // VerifyContainedPath verifies that target resolves strictly inside root after

@@ -179,6 +179,7 @@ func mapRunnerError(err error) error {
 		errors.Is(err, runner.ErrModeRefused):
 		return errs.Refused("%v", err)
 	case errors.Is(err, runner.ErrScriptTimeout),
+		errors.Is(err, runner.ErrInputCapExceeded),
 		errors.Is(err, runner.ErrOutputCapExceeded):
 		return errs.Indeterminate("%v", err)
 	case errors.Is(err, runner.ErrScriptFailed):

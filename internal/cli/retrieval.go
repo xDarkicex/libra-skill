@@ -287,11 +287,7 @@ func capContextResult(res *ContextResult, maxBytes int) {
 }
 
 func trimContextSlices(res *ContextResult, maxBytes int) {
-	for i := len(res.Hits) - 1; i >= 0 && !contextFits(res, maxBytes); i-- {
-		if res.Hits[i].Content != "" {
-			res.Hits[i].Content = ""
-		}
-	}
+	stripContextHitContent(res, maxBytes)
 	for len(res.Hits) > 0 && !contextFits(res, maxBytes) {
 		res.Hits = res.Hits[:len(res.Hits)-1]
 	}
@@ -300,6 +296,12 @@ func trimContextSlices(res *ContextResult, maxBytes int) {
 	}
 	for len(res.Nodes) > 0 && !contextFits(res, maxBytes) {
 		res.Nodes = res.Nodes[:len(res.Nodes)-1]
+	}
+}
+
+func stripContextHitContent(res *ContextResult, maxBytes int) {
+	for i := len(res.Hits) - 1; i >= 0 && !contextFits(res, maxBytes); i-- {
+		res.Hits[i].Content = ""
 	}
 }
 
