@@ -315,6 +315,7 @@ func TestStatusIntegrityComparesTheContentHashes(t *testing.T) {
 func TestAgentdocsSyncIsIdempotent(t *testing.T) {
 	project := t.TempDir()
 	t.Chdir(project)
+	t.Setenv("LIBRA_SKILL_ROOT", t.TempDir())
 
 	code, _, stderr := run(t, "agentdocs", "sync", "--target", "claude")
 	if code != 0 {
@@ -340,6 +341,7 @@ func TestAgentdocsSyncIsIdempotent(t *testing.T) {
 func TestAgentdocsSyncKeepsTheRestOfTheFile(t *testing.T) {
 	project := t.TempDir()
 	t.Chdir(project)
+	t.Setenv("LIBRA_SKILL_ROOT", t.TempDir())
 	original := "# My project\n\nSome rules of my own.\n"
 	if err := os.WriteFile(filepath.Join(project, agentdocs.ClaudeFile), []byte(original), 0o644); err != nil {
 		t.Fatalf("write instruction file: %v", err)
@@ -364,6 +366,7 @@ func TestAgentdocsSyncKeepsTheRestOfTheFile(t *testing.T) {
 func TestAgentdocsStatusReportsTheBlock(t *testing.T) {
 	project := t.TempDir()
 	t.Chdir(project)
+	t.Setenv("LIBRA_SKILL_ROOT", t.TempDir())
 
 	code, stdout, stderr := run(t, "agentdocs", "status", "--target", "claude", "--json")
 	if code != 0 {

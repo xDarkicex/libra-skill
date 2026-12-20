@@ -61,7 +61,21 @@ go install github.com/xDarkicex/libra-skill/cmd/libra-skill@latest
 libra-skill init
 ```
 
-Or build from source:
+### Native Windows (PowerShell)
+
+Install Git for Windows for hub access. From a checkout containing Windows support, build with Go 1.25.7 or newer. The v0.3.0 release predates Windows support.
+
+    go install ./cmd/libra-skill
+    $bin = go env GOBIN
+    if (!$bin) { $bin = Join-Path (go env GOPATH) bin }
+    $env:Path = "$bin;$env:Path"
+    libra-skill version
+
+Add that bin directory to your Windows user Path for future terminals. For a Windows ZIP build, extract it and add the directory containing `libra-skill.exe` instead. Disable any older WSL wrapper on Path.
+
+Windows uses `%USERPROFILE%\.libra-skill` by default. Use [hub download](#sync-skills-through-a-github-repository) to restore skills. WSL sessions and trust approvals remain separate. Git for Windows supplies Bash for trusted shell helpers. Python and Node.js helpers require their respective runtimes on Path. Scripts that depend on Unix-only programs may need porting. Windows uses inherited ACLs, so keep the storage directory private.
+
+### Build from source on macOS or Linux
 
 ```sh
 git clone https://github.com/xDarkicex/libra-skill && cd libra-skill

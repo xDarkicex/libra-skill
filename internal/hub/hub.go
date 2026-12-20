@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/xDarkicex/libra-skill/internal/errs"
@@ -371,7 +372,7 @@ func (h *hub) compare(dir, name string, r Release) (string, string, error) {
 }
 func (h *hub) compareDigest(dir, name string, r Release, sum, receipt string) (string, string, error) {
 	for _, old := range h.index[name].Releases {
-		if old.SHA != sum && receipt != sum+old.SHA {
+		if !h.matchesRelease(name, old, sum, receipt) {
 			continue
 		}
 		switch {
@@ -415,19 +416,19 @@ func (h *hub) install(dir, name string, r Release) error {
 	if m.Entry.PublishedRevision != r.Revision || !extends(m, h.index[name]) {
 		return errs.Config("database does not match manifest for %s", name)
 	}
-	if err = verifyCopy(next, r.SHA); err != nil {
+	if err = verifyCopy(next, files); err != nil {
 		return err
 	}
 	m.Entry.Path = dir
 	return h.replace(stage, dir, m.Entry)
 }
 
-func verifyCopy(dir, expected string) error {
+func verifyCopy(dir string, expected Inventory) error {
 	files, err := scan(dir, true)
 	if err != nil {
 		return err
 	}
-	if digest(files) != expected {
+	if digest(files) != localDigest(expected) {
 		return errs.Config("restored files differ from the snapshot")
 	}
 	return nil
@@ -504,4 +505,35 @@ func (row Row) write(b *strings.Builder) {
 		fmt.Fprintf(b, "\t%s", row.Commit)
 	}
 	b.WriteByte('\n')
+}
+
+func (h *hub) matchesRelease(name string, r Release, sum, receipt string) bool {
+	if sum == r.SHA || receipt == sum+r.SHA {
+		return true
+	}
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	files, err := r.inventory(filepath.Join(h.dir, "skills", name))
+	return err == nil && localDigest(files) == sum
+}
+
+// Git inventories carry Unix permissions. Windows exposes only the read-only bit.
+func localDigest(files Inventory) string {
+	if runtime.GOOS != "windows" {
+		return digest(files)
+	}
+	local := make(Inventory, len(files))
+	for path, f := range files {
+		mode := os.FileMode(0666)
+		if f.SHA == "" {
+			mode = 0777
+		}
+		if f.Mode&0200 == 0 {
+			mode &^= 0222
+		}
+		f.Mode = mode
+		local[path] = f
+	}
+	return digest(local)
 }

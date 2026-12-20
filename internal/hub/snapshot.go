@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -218,6 +219,9 @@ func (h *hub) push(name string) (Row, error) {
 	if err != nil {
 		return Row{}, err
 	}
+	if err = h.prepareModes(name, files); err != nil {
+		return Row{}, err
+	}
 	m, err := h.inspect(temp, name)
 	if err != nil {
 		return Row{}, err
@@ -327,4 +331,32 @@ func writeManifest(base string, m Manifest) error {
 		fmt.Fprintf(&b, "| %d | %s | %s | %s |\n", p.Revision, p.Version, p.CreatedAt, cell(p.Message))
 	}
 	return os.WriteFile(filepath.Join(base, "README.md"), []byte(b.String()), 0600)
+}
+
+// Preserve executable and group bits from Unix when publishing on Windows.
+func (h *hub) prepareModes(name string, files Inventory) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	var previous Inventory
+	if m := h.index[name]; len(m.Releases) > 0 {
+		var err error
+		previous, err = m.latest().inventory(filepath.Join(h.dir, "skills", name))
+		if err != nil {
+			return err
+		}
+	}
+	for path, f := range files {
+		f.Mode = portableMode(f, previous[path])
+		files[path] = f
+	}
+	return nil
+}
+
+func portableMode(f, prior File) os.FileMode {
+	mode := f.Mode & 0700
+	if prior.Mode != 0 && (prior.SHA == "") == (f.SHA == "") {
+		mode = prior.Mode&^0200 | f.Mode&0200
+	}
+	return mode
 }

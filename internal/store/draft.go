@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/xDarkicex/libra-skill/internal/model"
+	"github.com/xDarkicex/libra-skill/internal/platform"
 	"github.com/xDarkicex/libra-skill/internal/registry"
 )
 
@@ -368,10 +369,10 @@ func writeFileAtomic(path string, content []byte) error {
 	if err := writeAndSync(tmp, content); err != nil {
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := platform.Replace(name, path); err != nil {
 		return fmt.Errorf("replace %s: %w", path, err)
 	}
-	return syncDir(dir)
+	return nil
 }
 
 func writeAndSync(f *os.File, content []byte) error {
@@ -385,18 +386,6 @@ func writeAndSync(f *os.File, content []byte) error {
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("close temp file: %w", err)
-	}
-	return nil
-}
-
-func syncDir(dir string) error {
-	f, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open dir %s: %w", dir, err)
-	}
-	defer f.Close()
-	if err := f.Sync(); err != nil {
-		return fmt.Errorf("sync dir %s: %w", dir, err)
 	}
 	return nil
 }

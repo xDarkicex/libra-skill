@@ -10,6 +10,7 @@ import (
 
 	"github.com/xDarkicex/libra-skill/internal/model"
 	"github.com/xDarkicex/libra-skill/internal/registry"
+	"github.com/xDarkicex/libra-skill/internal/testutil"
 )
 
 func mustCreateDraft(t *testing.T, dir string, name string, opts CreateOptions) *model.Draft {
@@ -171,7 +172,7 @@ func symlinkExistingObject(t *testing.T, path string, content []byte) {
 	if err := os.WriteFile(outside, content, 0o600); err != nil {
 		t.Fatalf("write symlink target: %v", err)
 	}
-	if err := os.Symlink(outside, path); err != nil {
+	if err := testutil.Symlink(t, outside, path); err != nil {
 		t.Fatalf("symlink object: %v", err)
 	}
 }

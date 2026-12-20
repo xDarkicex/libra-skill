@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"time"
+
+	"github.com/xDarkicex/libra-skill/internal/platform"
 )
 
 // LockTimeout is how long a command waits for a lock before giving up.
@@ -216,21 +218,8 @@ func writeFileAtomic(path string, content []byte) error {
 	if err := temporary.Close(); err != nil {
 		return fmt.Errorf("close temporary file: %w", err)
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := platform.Replace(name, path); err != nil {
 		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	return syncDir(dir)
-}
-
-// syncDir flushes a directory so that a rename inside it survives a crash.
-func syncDir(dir string) error {
-	handle, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", dir, err)
-	}
-	defer handle.Close()
-	if err := handle.Sync(); err != nil {
-		return fmt.Errorf("flush %s: %w", dir, err)
 	}
 	return nil
 }

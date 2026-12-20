@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -182,6 +183,9 @@ func TestLayer4MultiProcessNextContention(t *testing.T) {
 func buildCLIBinaryForTest(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "libra-skill")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	cmd := exec.Command("go", "build", "-o", bin, "../../cmd/libra-skill")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build test binary: %v\n%s", err, string(out))

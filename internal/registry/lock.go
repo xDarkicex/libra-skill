@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	"github.com/xDarkicex/libra-skill/internal/platform"
 )
 
 // Lock is an exclusive lock on a file.
@@ -32,7 +33,7 @@ func Acquire(path string, timeout time.Duration) (*Lock, error) {
 	}
 	deadline := time.Now().Add(timeout)
 	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := platform.TryLock(file, true)
 		if err == nil {
 			return &Lock{file: file}, nil
 		}
@@ -52,7 +53,7 @@ func (l *Lock) Release() error {
 	if l == nil || l.file == nil {
 		return nil
 	}
-	err := syscall.Flock(int(l.file.Fd()), syscall.LOCK_UN)
+	err := platform.Unlock(l.file)
 	closeErr := l.file.Close()
 	l.file = nil
 	if err != nil {

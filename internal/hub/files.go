@@ -76,7 +76,7 @@ func (files Inventory) record(path, rel string, d fs.DirEntry, installed bool) e
 		}
 		f.SHA = fmt.Sprintf("%x", sha256.Sum256(data))
 	}
-	files[rel] = f
+	files[filepath.ToSlash(rel)] = f
 	return nil
 }
 
@@ -85,10 +85,11 @@ func (files Inventory) copy(src, dst string) error {
 		return err
 	}
 	for _, rel := range sortedNames(files) {
-		if !filepath.IsLocal(rel) || rel != filepath.Clean(rel) || rel == "." {
+		local, err := filepath.Localize(rel)
+		if err != nil || rel == "." {
 			return errs.Refused("unsafe package path %q", rel)
 		}
-		if err := files[rel].copy(filepath.Join(src, rel), filepath.Join(dst, rel)); err != nil {
+		if err := files[rel].copy(filepath.Join(src, local), filepath.Join(dst, local)); err != nil {
 			return err
 		}
 	}

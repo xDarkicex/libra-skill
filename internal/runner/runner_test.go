@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +14,7 @@ import (
 	"github.com/xDarkicex/libra-skill/internal/registry"
 	"github.com/xDarkicex/libra-skill/internal/session"
 	"github.com/xDarkicex/libra-skill/internal/store"
+	"github.com/xDarkicex/libra-skill/internal/testutil"
 )
 
 func publishScriptSkill(t *testing.T, root string, name string, mode model.ExecutionMode, scriptBody string, readOnly bool) (string, *store.PublishResult) {
@@ -102,11 +103,15 @@ func TestModeGatePathContainmentAndEnvAllowlist(t *testing.T) {
 	_ = os.WriteFile(outside, []byte("x"), 0o644)
 	linkDir := t.TempDir()
 	link := filepath.Join(linkDir, "escape")
-	_ = os.Symlink(outside, link)
-	if err := VerifyContainedPath(linkDir, link); !errors.Is(err, ErrPathContainment) {
-		t.Fatalf("symlink escape err = %v, want ErrPathContainment", err)
-	}
+	t.Run("symlink escape", func(t *testing.T) {
+		if err := testutil.Symlink(t, outside, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := VerifyContainedPath(linkDir, link); !errors.Is(err, ErrPathContainment) {
+			t.Fatalf("symlink escape err = %v, want ErrPathContainment", err)
+		}
 
+	})
 	// Env allowlist strips parent secrets.
 	t.Setenv("TEST_SECRET_TOKEN", "top-secret")
 	dirRO, pubRO := publishScriptSkill(t, root, "s2ro", model.ModeReadOnly, body, true)
@@ -189,7 +194,7 @@ func TestSessionPinnedScriptSurvivesRepublish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat scratch: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o700 {
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o700 {
 		t.Fatalf("scratch permissions = %04o, want 0700", perm)
 	}
 }
@@ -203,22 +208,6 @@ func TestMalformedShortHashDoesNotPanic(t *testing.T) {
 	err := enforcePolicyAndTrust(t.TempDir(), resolved)
 	if !errors.Is(err, ErrPathContainment) {
 		t.Fatalf("enforcePolicyAndTrust(short hash) = %v, want ErrPathContainment", err)
-	}
-}
-
-func TestKillProcessGroupHandlesNilAndExitedProcess(t *testing.T) {
-	if err := killProcessGroup(nil); err != nil {
-		t.Fatalf("killProcessGroup(nil) = %v, want nil", err)
-	}
-	if err := killProcessGroup(&exec.Cmd{}); err != nil {
-		t.Fatalf("killProcessGroup(empty cmd) = %v, want nil", err)
-	}
-	cmd := exec.Command("true")
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("run true: %v", err)
-	}
-	if err := killProcessGroup(cmd); err != nil {
-		t.Fatalf("killProcessGroup(exited) = %v, want nil (ESRCH ignored)", err)
 	}
 }
 

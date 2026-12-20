@@ -130,6 +130,8 @@ Primary host integration follows the `../mneme` `internal/agentdocs` pattern:
 
 ### 3.3 Storage layout
 
+References to `flock` describe the Unix implementation. Windows uses equivalent shared or exclusive byte-range locks on lock files (§15).
+
 ```
 ~/.libra-skill/
   registry.json                 derived routing cache (published skills only)
@@ -573,8 +575,8 @@ This is a **restricted script runner**, not an OS sandbox. Declared scripts exec
 2. **Declaration allowlist & pinned resolution:** Only scripts declared in the skill's published `resources` manifest may run. Under `--session <id>`, the script bytes are resolved from the session's pinned object hash in `objects/sha256/...`.
 3. **Path containment:** All paths are canonicalized and verified to reside within the allowed object store or `<skill-dir>/scripts/` root (`..`, absolute paths, and escaping symlinks rejected with exit `5`).
 4. **Mode enforcement:** Under `Mode: read_only`, scripts not marked `read_only: true` are refused with exit `5`. (`read_only` is advisory metadata, not OS isolation.)
-5. **Environment allowlist & scratch isolation:** Runs with an explicit minimal env allowlist (`PATH`, `HOME`, `TMPDIR`, `LANG`, plus `LIBRA_SKILL_SKILL_DIR`, `LIBRA_SKILL_SCRATCH`, `LIBRA_SKILL_SESSION_ID`) in the per-session scratch directory.
-6. **Resource limits & process-group kill (Unix: darwin + linux):** Wall-clock timeout (default 30s, per-script override) and stdout/stderr capture caps (default 1 MiB each). Spawned with `SysProcAttr{Setpgid: true}`; on timeout or cap exceeded, terminates the entire process group (`syscall.Kill(-pid, syscall.SIGKILL)`) and exits `8` (indeterminate).
+5. **Environment allowlist & scratch isolation:** Windows also passes `SystemRoot` to child processes. Runs with an explicit minimal env allowlist (`PATH`, `HOME`, `TMPDIR`, `LANG`, plus `LIBRA_SKILL_SKILL_DIR`, `LIBRA_SKILL_SCRATCH`, `LIBRA_SKILL_SESSION_ID`) in the per-session scratch directory.
+6. **Resource limits & process-tree termination:** Wall-clock timeout (default 30s, per-script override) and stdout/stderr capture caps (default 1 MiB each). On Windows the runner assigns the suspended process to a kill-on-close Job Object before resuming it and terminates the job on timeout or output overflow. On Unix the process is spawned with `SysProcAttr{Setpgid: true}`; on timeout or cap exceeded, terminates the entire process group (`syscall.Kill(-pid, syscall.SIGKILL)`) and exits `8` (indeterminate).
 7. **Exit code handling:** Child exit codes are returned as data in the JSON payload (`data.exit_code`). A nonzero child exit maps to CLI exit code `1` (failed) — never mirrored to CLI usage code `2`.
 
 ---
@@ -652,7 +654,10 @@ All implementation-level guarantees have been verified directly against `../libr
    - Record-only transactions also have `db.WithTxReceipt(ctx, fn)` returning `CommitReceipt{CommitLSN}`.
    - Uniqueness of logical IDs is enforced via collection primary record IDs + pre-commit draft validation under `publish.lock`; `WithMetadataSchema` validates field types (`StringField`, `IntField`, `FloatField`, `BoolField`, `TimeField`, `StringArrayField`, `IntArrayField`, `FloatArrayField`, `BigIntField`, `JSONField`, `JSONBField`) and `WithIndexedFields` creates secondary indexes.
 3. **Platform locking & process-group termination (Decided):**
-   - Target platforms: Unix (`darwin` + `linux`). File locks use `syscall.Flock` (`LOCK_EX`); script runner uses `SysProcAttr{Setpgid: true}` + `syscall.Kill(-pid, syscall.SIGKILL)`.
+   - Target platforms include Windows, macOS and Linux. On Unix (`darwin` and `linux`), file locks use `syscall.Flock` (`LOCK_EX`); script runner uses `SysProcAttr{Setpgid: true}` + `syscall.Kill(-pid, syscall.SIGKILL)`.
+   - Windows uses nonblocking `LockFileEx` on byte zero of the same lock files and `storage.lock` for the root directory guard. Registry and draft replacements use a flushed temporary file and `MoveFileEx` with replace-existing and write-through flags. Directory permissions inherit the Windows ACL.
+   - Hub inventory names use forward slashes. Verify the original inventory digest before translating modes for Windows comparisons. Windows reflects the read-only attribute and preserves prior Unix modes on publication except for owner write access. Newly published Windows files and directories use owner bits only.
+   - Windows runs pinned `.sh` files with Git for Windows Bash, `.py` with Python and `.js` with Node.js. Trust, argument boundaries and resource checks still apply.
 4. **Additional `libraVDB` constraints to respect:**
    - No `Database.Exec` — all SQL goes through `db.Query(ctx, sql)` with `libravdb.QueryParams`.
    - Storage path must be an explicit `.libravdb` file path.

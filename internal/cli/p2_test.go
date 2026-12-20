@@ -10,6 +10,7 @@ import (
 	"github.com/xDarkicex/libra-skill/internal/model"
 	"github.com/xDarkicex/libra-skill/internal/registry"
 	"github.com/xDarkicex/libra-skill/internal/store"
+	"github.com/xDarkicex/libra-skill/internal/testutil"
 )
 
 func decodeEnvelopeMap(t *testing.T, raw string) map[string]any {
@@ -370,7 +371,7 @@ func TestP2IngestAgentSkillRejectsEscapingSymlink(t *testing.T) {
 	if err := os.MkdirAll(refsDir, 0o755); err != nil {
 		t.Fatalf("mkdir references: %v", err)
 	}
-	if err := os.Symlink(outside, filepath.Join(refsDir, "leak.md")); err != nil {
+	if err := testutil.Symlink(t, outside, filepath.Join(refsDir, "leak.md")); err != nil {
 		t.Fatalf("symlink: %v", err)
 	}
 	if code, _, stderr := run(t, "ingest", "sym-skill", srcDir, "--format", "agent-skill", "--root", root, "--json"); code != 5 {

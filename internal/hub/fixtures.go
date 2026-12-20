@@ -69,7 +69,7 @@ func restoreWorkspace(base string, files Inventory) error {
 	if err = files.copy(filepath.Join(base, "workspace"), stage); err != nil {
 		return err
 	}
-	if err = verifyCopy(stage, digest(files)); err != nil {
+	if err = verifyCopy(stage, files); err != nil {
 		return err
 	}
 	return installWorkspace(stage)
@@ -85,7 +85,7 @@ func installWorkspace(stage string) error {
 		}
 		if _, err = os.Lstat(name); errors.Is(err, os.ErrNotExist) {
 			pending = append(pending, name)
-		} else if verifyCopy(name, digest(files)) != nil {
+		} else if verifyCopy(name, files) != nil {
 			return errs.Conflict("local %s differs from the test bundle, restore in a clean checkout", name)
 		}
 	}
