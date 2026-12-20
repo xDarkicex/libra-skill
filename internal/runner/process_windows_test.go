@@ -1,8 +1,10 @@
 package runner
 
 import (
+	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -23,5 +25,27 @@ func TestJobStartFailure(t *testing.T) {
 	defer g.close()
 	if g.start(exec.Command(t.TempDir()+"/absent.exe")) == nil {
 		t.Fatal("missing executable started")
+	}
+}
+
+func TestGitBashArgumentRoundTrip(t *testing.T) {
+	path := t.TempDir() + "/echo args.sh"
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s\\0' \"$@\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{`{"file":"C:\\Users\\sample path\\model.go","quote":"a\"b","end":"\\"}`, `{"file":"C:\\Users\\a"}`, `\\host\share`, `abc\\`, `two words\\`, `a\b`, `a\\\z`, "", "☃", `x && $(echo fail)`}
+	cmd := scriptCommand(path, "fixture.sh", args)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatal(err, string(out))
+	}
+	got := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if len(got) != len(args) {
+		t.Fatalf("argument count: %q", got)
+	}
+	for i, want := range args {
+		if got[i] != want {
+			t.Errorf("argument %d: got %q, want %q", i, got[i], want)
+		}
 	}
 }

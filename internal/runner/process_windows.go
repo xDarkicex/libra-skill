@@ -18,13 +18,26 @@ func scriptCommand(path, name string, args []string) *exec.Cmd {
 		if err != nil {
 			return &exec.Cmd{Err: err}
 		}
-		return exec.Command(bash, append([]string{"--noprofile", "--norc", path}, args...)...)
+		cmd := exec.Command(bash, append([]string{"--noprofile", "--norc", path}, args...)...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: gitBashCommandLine(cmd.Args)}
+		return cmd
 	case ".py":
 		return exec.Command("python", append([]string{path}, args...)...)
 	case ".js":
 		return exec.Command("node", append([]string{path}, args...)...)
 	}
 	return exec.Command(path, args...)
+}
+
+// Git Bash parses backslash pairs even before ordinary characters.
+// Quote every argument for MSYS, without evaluating any shell source.
+func gitBashCommandLine(args []string) string {
+	escape := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = `"` + escape.Replace(arg) + `"`
+	}
+	return strings.Join(quoted, " ")
 }
 
 func gitBash() (string, error) {
@@ -58,7 +71,10 @@ func (g *processGroup) start(cmd *exec.Cmd) error {
 	if err != nil {
 		return err
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_SUSPENDED
 	cmd.Env = append(cmd.Env, "SystemRoot="+os.Getenv("SystemRoot"))
 	if err = cmd.Start(); err != nil {
 		return err
