@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 164" role="img" aria-labelledby="title desc">
+<title id="title">Official public skill hub</title><desc id="desc">Coming soon. A planned public catalog with links to source and version history.</desc>
+<defs>
+ <linearGradient id="sky" x2="1" y2=".4"><stop stop-color="#0b131d"/><stop offset="1" stop-color="#171933"/></linearGradient>
+ <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#84baff" opacity=".14"/></pattern>
+</defs>
+<rect width="1000" height="164" rx="18" fill="url(#sky)"/>
+<rect width="1000" height="164" rx="18" fill="url(#grid)"/>
+<ellipse cx="824" cy="82" rx="72.0" ry="25.92" transform="rotate(-18 824 82)" fill="none" stroke="#44597b" stroke-width="1.5"/>
+<ellipse cx="824" cy="82" rx="114.0" ry="41.040000000000006" transform="rotate(-18 824 82)" fill="none" stroke="#44597b" stroke-width="1.5"/>
+<ellipse cx="824" cy="82" rx="154.5" ry="55.620000000000005" transform="rotate(-18 824 82)" fill="none" stroke="#44597b" stroke-width="1.5"/>
+<circle cx="711" cy="90" r="11" fill="#b39aff" opacity=".12"/><circle cx="711" cy="90" r="5" fill="#101926" stroke="#b39aff" stroke-width="3"/>
+<circle cx="886" cy="32" r="11" fill="#43ebed" opacity=".12"/><circle cx="886" cy="32" r="5" fill="#101926" stroke="#43ebed" stroke-width="3"/>
+<circle cx="916" cy="83" r="11" fill="#b39aff" opacity=".12"/><circle cx="916" cy="83" r="5" fill="#101926" stroke="#b39aff" stroke-width="3"/>
+<circle cx="761" cy="145" r="11" fill="#43ebed" opacity=".12"/><circle cx="761" cy="145" r="5" fill="#101926" stroke="#43ebed" stroke-width="3"/>
+<circle cx="968" cy="46" r="11" fill="#43ebed" opacity=".12"/><circle cx="968" cy="46" r="5" fill="#101926" stroke="#43ebed" stroke-width="3"/>
+<circle cx="824" cy="82" r="16" fill="#43ebed" opacity=".12"/><circle cx="824" cy="82" r="10" fill="#101926" stroke="#43ebed" stroke-width="3"/>
+<text x="42" y="46" fill="#43ebed" font-family="Helvetica, Arial, sans-serif" text-anchor="start" font-size="17" font-weight="600">COMING SOON</text>
+<text x="40" y="94" fill="#f0f7ff" font-family="Helvetica, Arial, sans-serif" text-anchor="start" font-size="37" font-weight="600">Official public skill hub</text>
+<text x="42" y="130" fill="#c0cee1" font-family="Helvetica, Arial, sans-serif" text-anchor="start" font-size="20" font-weight="400">Discover skills and review their source history.</text>
+</svg>

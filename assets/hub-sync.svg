@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 210" role="img" aria-labelledby="title desc">
+<title id="title">Git hub synchronization</title><desc id="desc">A publisher pushes a snapshot to main. Another workstation downloads it and can preview updates.</desc>
+<defs>
+ <linearGradient id="sky" x2="1" y2=".4"><stop stop-color="#0b131d"/><stop offset="1" stop-color="#171933"/></linearGradient>
+ <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#84baff" opacity=".14"/></pattern>
+</defs>
+<rect width="1000" height="210" rx="18" fill="url(#sky)"/>
+<rect width="1000" height="210" rx="18" fill="url(#grid)"/>
+<path d="M218 78H429m-10 -7l10 7 -10 7 M571 78H782m-10 -7l10 7 -10 7" stroke="#7698bd" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="322" y="57" fill="#43ebed" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="600">hub push</text>
+<text x="678" y="57" fill="#b39aff" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="600">hub download</text>
+<g transform="translate(140 78)">
+<path d="M-37 -26h74v48h-74z M-47 30h94 M-22 -11l11 9 -11 9 M-3 8h18" stroke="#43ebed" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="140" y="150" fill="#43ebed" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="23" font-weight="600">Author</text>
+<text x="140" y="181" fill="#c0cee1" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="400">commit --version</text>
+<g transform="translate(500 78)">
+<path d="M-31 0h62M-31 0Q0 0 0 -25h22" stroke="#43ebed" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="-31" cy="0" r="12" fill="#43ebed" opacity=".12"/><circle cx="-31" cy="0" r="6" fill="#101926" stroke="#43ebed" stroke-width="3"/>
+<circle cx="31" cy="0" r="12" fill="#43ebed" opacity=".12"/><circle cx="31" cy="0" r="6" fill="#101926" stroke="#43ebed" stroke-width="3"/>
+<circle cx="22" cy="-25" r="12" fill="#b39aff" opacity=".12"/><circle cx="22" cy="-25" r="6" fill="#101926" stroke="#b39aff" stroke-width="3"/>
+</g>
+<text x="500" y="150" fill="#f0f7ff" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="23" font-weight="600">Git hub</text>
+<text x="500" y="181" fill="#c0cee1" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="400">main · snapshots</text>
+<g transform="translate(860 78)">
+<path d="M-37 -26h74v48h-74z M-47 30h94 M-22 -11l11 9 -11 9 M-3 8h18" stroke="#b39aff" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="860" y="150" fill="#b39aff" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="23" font-weight="600">Workstation</text>
+<text x="860" y="181" fill="#c0cee1" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="400">hub update --dry-run</text>
+</svg>
