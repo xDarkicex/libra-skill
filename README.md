@@ -82,14 +82,22 @@ make build
 >
 > **Public source** — Verify the publisher and inspect the exact revision **before installing or running it**. Repeat the review when code or dependencies change.
 
-![Check the owner and commit, trace code and tool access, then decide whether to trust each script.](assets/skill-review.svg)
+![Inspect the exact revision, trace execution, verify installed files and approve individual scripts. Stop if evidence is missing or files differ.](assets/skill-review.svg)
+
+<details>
+<summary><strong>Review checklist and CLI commands</strong></summary>
+
 
 1. **Inspect the repository first.** Open the skill manifest at a specific Git commit in your browser. Compare the packaged files with the source, including scripts, workflow instructions, dependency locks and test fixtures. Treat opaque binaries and missing source as unresolved risks.
 2. **Follow the execution path.** Check which commands run, what they read or write, and where data goes. Include build steps, cleanup hooks and anything the skill asks the agent to do. For a first run, use a disposable environment without credentials or sensitive mounts.
 3. **Check what arrived.** After installing a reviewed version, run `libra-skill verify-integrity` and compare the installed files with the reviewed revision before execution. A publisher can change both a file and its checksum. A separate `--root` isolates storage only.
 4. **Approve narrowly.** `libra-skill trust <skill> <script>` records approval for that script's SHA-256 digest. Review its dependencies separately. Use `libra-skill untrust <skill> <script>` to withdraw approval.
 
-### Ask Claude for a safety report
+</details>
+
+<a id="ask-claude-for-a-safety-report"></a>
+
+### ![Ask Claude for a safety report](assets/claude-review.svg)
 
 Give Claude a public repository URL, a full Git commit hash and the skill path. Use a read-only session with execution tools disabled. A report helps you decide what to inspect yourself. It cannot certify a skill as safe.
 
@@ -122,7 +130,9 @@ state the limits of that finding. Never treat unreadable code as reviewed.
 
 ![An author pushes a snapshot to a Git hub. A second workstation downloads it and previews updates.](assets/hub-sync.svg)
 
-### Git hub commands in v0.3.0
+<a id="git-hub-commands-in-v030"></a>
+
+### ![Git hub commands](assets/hub-commands.svg)
 
 Start with `libra-skill hub --help`. A fresh installation has no configured hubs. Each workstation chooses its own repositories.
 
@@ -137,7 +147,9 @@ Start with `libra-skill hub --help`. A fresh installation has no configured hubs
 
 **Which update command?** `libra-skill update` edits local draft metadata. `libra-skill hub update` fetches installed skills from Git. Likewise, `history` lists local publications and `hub log` lists Git commits.
 
-### Publish and restore a snapshot
+<a id="publish-and-restore-a-snapshot"></a>
+
+### ![Publish and restore a snapshot](assets/hub-publish.svg)
 
 Create a dedicated **empty repository** under your own account. Choose private visibility for personal skills. Public hubs work too. Git supplies your SSH or HTTPS credentials and commit identity. Check the destination and visibility before pushing. The CLI does not manage visibility.
 
@@ -166,7 +178,9 @@ libra-skill hub update --all --dry-run
 libra-skill hub update --all
 ```
 
-### Manage multiple hubs
+<a id="manage-multiple-hubs"></a>
+
+### ![Manage multiple hubs](assets/hub-remotes.svg)
 
 `hub init` sets the repository named `default`. To save other repositories, give each a local name. `hub list` shows saved names and URLs offline. Use `hub skills` for the default skill catalog.
 
@@ -195,7 +209,9 @@ For a single install, use `hub download example --with-deps` or select a capture
 
 After changes, use a new version for automatic publication or explicitly push the new revision. A published snapshot is immutable. `hub update` protects local drafts, modified files and newer snapshots. It stops at the first conflict and keeps earlier successful installs. Use `hub status` to inspect installed files. External authoring directories are never changed by updates.
 
-### Track releases and pin Git snapshots
+<a id="track-releases-and-pin-git-snapshots"></a>
+
+### ![Track releases and pin snapshots](assets/hub-pin.svg)
 
 A successful `hub push` enables automatic publication for that skill. Downloading remembers where to fetch updates, with automatic publication disabled. To enable it for a downloaded skill, check the destination and run `hub track` while the installation matches the latest snapshot.
 
@@ -217,7 +233,9 @@ Tracking records are workstation-local. Use `hub track --all --to team` only whe
 
 Use a Git hash from `hub log`, including a unique prefix of at least seven hexadecimal digits. `hub rollback` restores the full captured installation and permits the next update. `hub pin` restores it and blocks updates and publication until `hub unpin`. Local changes and sessions needing a newer revision prevent rollback. Previous directories are retained under the storage root as `.hub-install-*-previous`. Neither command rewrites Git history. To publish a new revision based on older content instead, use the local `rollback` command.
 
-### Move private integration tests between workstations
+<a id="move-private-integration-tests-between-workstations"></a>
+
+### ![Move private integration tests](assets/hub-tests.svg)
 
 Only use a trusted private repository. From the CLI checkout, `hub push-tests` uploads `.private-tests/` and matching `skills/<name>/` trees for all skills already in that hub, including ignored files. Review these files and the repository visibility first. The CLI does not verify GitHub visibility.
 
@@ -241,7 +259,9 @@ The hub maintains a linked README, `index.json`, and per-skill manifests on `mai
 
 ## See it work
 
-### 1. Import existing `SKILL.md` folders or author `skill.yaml`
+<a id="1-import-existing-skillmd-folders-or-author-skillyaml"></a>
+
+### ![Import or author a skill](assets/demo-import.svg)
 
 Import an existing Agent Skills directory as-is:
 
@@ -311,7 +331,9 @@ Both `ingest` and `commit` validate DAG structure, reachability, schemas, depend
 
 </details>
 
-### 2. Route without opening a database
+<a id="2-route-without-opening-a-database"></a>
+
+### ![Route from the local index](assets/demo-route.svg)
 
 ```sh
 libra-skill match --intent "audit my postgres migration for lock contention" --json
@@ -339,7 +361,9 @@ libra-skill match --intent "audit my postgres migration for lock contention" --j
 
 Tier 1 evaluates `glob`, `regex`, and `always` / `exclusive` triggers. Tier 2 scores descriptions with stemming and IDF. Tier 3 hands the ranked shortlist to the host agent.
 
-### 3. Query knowledge, traverse graphs, and read bounded sections
+<a id="3-query-knowledge-traverse-graphs-and-read-bounded-sections"></a>
+
+### ![Query, traverse and read](assets/demo-query.svg)
 
 ```sh
 # Read-only SQL over skill collections (rewritten to AS OF LSN)
@@ -357,9 +381,9 @@ libra-skill resource get db-migration-auditor locks --mode section --section "Lo
 
 `--sql` runs through a read-only guard limited to single-statement `SELECT` over `nodes` and declared `user_*` collections, with every table reference automatically pinned `AS OF LSN <resolved_lsn>`. See [`SPEC.md §8`](SPEC.md#8-relational-knowledge-collections--query) for the full allowlist.
 
-### 4. Run durable workflows that survive compaction
+<a id="4-run-durable-workflows-that-survive-compaction"></a>
 
-![A session started on revision 3 continues on revision 3 after revision 4 is published.](assets/session-pin.svg)
+### ![Resume a durable workflow](assets/demo-resume.svg)
 
 Review the helper and its dependencies before the `trust` step. See [Review skills before installing](#review-skills-before-installing).
 
@@ -378,6 +402,8 @@ libra-skill next   db-migration-auditor --session "$SID" --from report --result 
 libra-skill verify --session "$SID" --artifact report.json
 libra-skill finish --session "$SID"
 ```
+
+![An active session stays on revision 3 when revision 4 is published.](assets/session-pin.svg)
 
 Publishing v2 mid-run does not affect an active v1 session. Retrying `next` with the same `--request-id` returns the cached response instead of advancing twice.
 
@@ -482,7 +508,9 @@ go test -run=^$ -bench=. ./internal/cli
 - [ ] Show release history, required tools and permissions alongside each skill.
 - [ ] Publish contribution guidelines and a process for reporting unsafe skills.
 
-### CLI milestones
+<a id="cli-milestones"></a>
+
+### ![CLI milestones](assets/milestones.svg)
 
 - [x] Versioned skills, isolated drafts, crash-safe publish, immutable tags, rollback
 - [x] Relational collections, read-only SQL + Cypher graph queries, FTS, bounded reads

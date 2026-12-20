@@ -1,26 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 184" role="img" aria-labelledby="title desc">
-<title id="title">Review a skill</title><desc id="desc">Inspect its origin, trace its code and decide whether to approve a specific script.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="568" viewBox="0 0 1080 568" role="img" aria-labelledby="title">
+<title id="title">Skill review from source inspection to script approval</title>
 <defs>
- <linearGradient id="sky" x2="1" y2=".4"><stop stop-color="#0b131d"/><stop offset="1" stop-color="#171933"/></linearGradient>
- <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#84baff" opacity=".14"/></pattern>
+  <linearGradient id="night" x2="1" y2=".4"><stop stop-color="#091420"/><stop offset="1" stop-color="#1b203e"/></linearGradient>
+  <pattern id="stars" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="11" cy="11" r="1" fill="#97beff" opacity=".18"/></pattern>
 </defs>
-<rect width="1000" height="184" rx="18" fill="url(#sky)"/>
-<rect width="1000" height="184" rx="18" fill="url(#grid)"/>
-<g transform="translate(170 56)">
-<path d="M-17 -17h23l11 11v26h-34z M6 -17v12h11 M-9 3h17 M-9 11h11" stroke="#43ebed" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
-</g>
-<text x="170" y="116" fill="#43ebed" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="24" font-weight="600">Check the source</text>
-<text x="170" y="147" fill="#c0cee1" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="19" font-weight="400">Owner and commit</text>
-<path d="M235 56h200m-10 -7l10 7 -10 7" stroke="#577397" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
-<g transform="translate(500 56)">
-<path d="M-11 -12l-14 13 14 13 M11 -12l14 13 -14 13 M5 -19l-10 38" stroke="#b39aff" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
-</g>
-<text x="500" y="116" fill="#b39aff" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="24" font-weight="600">Trace the code</text>
-<text x="500" y="147" fill="#c0cee1" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="19" font-weight="400">Files, network and tools</text>
-<path d="M565 56h200m-10 -7l10 7 -10 7" stroke="#577397" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
-<g transform="translate(830 56)">
-<path d="M0 -22l20 8v12q0 15 -20 25q-20 -10 -20 -25v-12z M-9 0l7 7 12 -14" stroke="#ffc66d" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
-</g>
-<text x="830" y="116" fill="#ffc66d" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="24" font-weight="600">Decide on trust</text>
-<text x="830" y="147" fill="#c0cee1" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" font-size="19" font-weight="400">One script at a time</text>
+<rect width="1080" height="568" rx="18" fill="url(#night)"/>
+<rect width="1080" height="568" rx="18" fill="url(#stars)"/>
+<text x="42" y="51" fill="#4be7ec" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="19" text-anchor="start">SKILL REVIEW    /    BEFORE FIRST RUN</text>
+<path d="M83 151v42m-7 -8 7 8 7 -8" fill="none" stroke="#809bbb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="83" cy="120" r="29" fill="#122239" stroke="#4be7ec" stroke-width="2"/>
+<text x="83" y="128" fill="#4be7ec" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="22" text-anchor="middle">01</text>
+<text x="146" y="115" fill="#f2f7ff" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="27" text-anchor="start">Inspect the source</text>
+<text x="146" y="148" fill="#cbd8ec" font-family="Helvetica, Arial, sans-serif" font-weight="400" font-size="22" text-anchor="start">Check the publisher and commit. Compare packaged files with source.</text>
+<path d="M933 120H1008" fill="none" stroke="#9b6a67" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M83 256v42m-7 -8 7 8 7 -8" fill="none" stroke="#809bbb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="83" cy="225" r="29" fill="#122239" stroke="#bea3ff" stroke-width="2"/>
+<text x="83" y="233" fill="#bea3ff" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="22" text-anchor="middle">02</text>
+<text x="146" y="220" fill="#f2f7ff" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="27" text-anchor="start">Trace execution</text>
+<text x="146" y="253" fill="#cbd8ec" font-family="Helvetica, Arial, sans-serif" font-weight="400" font-size="22" text-anchor="start">Follow commands, hooks, file access and outbound requests.</text>
+<path d="M933 225H1008" fill="none" stroke="#9b6a67" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M83 361v42m-7 -8 7 8 7 -8" fill="none" stroke="#809bbb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="83" cy="330" r="29" fill="#122239" stroke="#ffbf80" stroke-width="2"/>
+<text x="83" y="338" fill="#ffbf80" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="22" text-anchor="middle">03</text>
+<text x="146" y="325" fill="#f2f7ff" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="27" text-anchor="start">Verify the installation</text>
+<text x="146" y="358" fill="#cbd8ec" font-family="Helvetica, Arial, sans-serif" font-weight="400" font-size="22" text-anchor="start">Run verify-integrity and compare files with the reviewed revision.</text>
+<path d="M933 330H1008" fill="none" stroke="#9b6a67" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="83" cy="435" r="29" fill="#122239" stroke="#4be7ec" stroke-width="2"/>
+<text x="83" y="443" fill="#4be7ec" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="22" text-anchor="middle">04</text>
+<text x="146" y="430" fill="#f2f7ff" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="27" text-anchor="start">Approve one script</text>
+<text x="146" y="463" fill="#cbd8ec" font-family="Helvetica, Arial, sans-serif" font-weight="400" font-size="22" text-anchor="start">Review dependencies. Trust only the specific script digest.</text>
+<path d="M1008 120V518H973m10 -7 -10 7 10 7" fill="none" stroke="#ff9774" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="44" y="490" width="918" height="56" rx="12" fill="#35242f" stroke="#955f57"/>
+<text x="74" y="526" fill="#ff9774" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="22" text-anchor="start">STOP</text>
+<text x="163" y="526" fill="#f2f7ff" font-family="Helvetica, Arial, sans-serif" font-weight="400" font-size="21" text-anchor="start">Missing source, unexplained access or a mismatch? Resolve it first.</text>
 </svg>

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="140" viewBox="0 0 1080 140" role="img" aria-labelledby="title">
+<title id="title">Resume a durable workflow · WALKTHROUGH   /   04</title>
+<defs>
+  <linearGradient id="night" x2="1" y2=".4"><stop stop-color="#091420"/><stop offset="1" stop-color="#1b203e"/></linearGradient>
+  <pattern id="stars" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="11" cy="11" r="1" fill="#97beff" opacity=".18"/></pattern>
+</defs>
+<rect width="1080" height="140" rx="18" fill="url(#night)"/>
+<rect width="1080" height="140" rx="18" fill="url(#stars)"/>
+<rect x="35" y="25" width="90" height="90" rx="21" fill="#101d30" stroke="#bea3ff" stroke-width="2"/>
+<g transform="translate(50 40) scale(1.2)">
+<path d="M5 21A20 20 0 1 1 9 38M5 8V21H18M21 16L34 25L21 34Z" fill="none" stroke="#bea3ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<text x="158" y="56" fill="#bea3ff" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="18" text-anchor="start">WALKTHROUGH   /   04</text>
+<text x="156" y="103" fill="#f2f7ff" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="34" text-anchor="start">Resume a durable workflow</text>
+<g opacity="0.18">
+<path d="M740 148 C860 124 852 10 961 45 S1052 35 1100 0" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g opacity="0.24">
+<path d="M740 154 C860 124 852 22 961 54 S1052 35 1100 6" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g opacity="0.31">
+<path d="M740 160 C860 124 852 34 961 63 S1052 35 1100 12" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g opacity="0.38">
+<path d="M740 166 C860 124 852 46 961 72 S1052 35 1100 18" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g opacity="0.44">
+<path d="M740 172 C860 124 852 58 961 81 S1052 35 1100 24" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g opacity="0.51">
+<path d="M740 178 C860 124 852 70 961 90 S1052 35 1100 30" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g opacity="0.57">
+<path d="M740 184 C860 124 852 82 961 99 S1052 35 1100 36" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g opacity="0.64">
+<path d="M740 190 C860 124 852 94 961 108 S1052 35 1100 42" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g opacity="0.70">
+<path d="M740 196 C860 124 852 106 961 117 S1052 35 1100 48" fill="none" stroke="#bea3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+</svg>
