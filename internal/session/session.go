@@ -303,15 +303,64 @@ func sortSessions(out []*Session) {
 // eligible for pruning (§9.2).
 func (s *Store) Abandon(id string) (*Session, error) {
 	return s.Mutate(id, func(sess *Session) (bool, error) {
-		if sess.Status == StatusFinished || sess.Status == StatusAborted {
-			return false, fmt.Errorf("%w: session %s is already %s", ErrSessionConflict, id, sess.Status)
+		if sess.markAbandoned() {
+			return true, nil
 		}
 		if sess.Status == StatusAbandoned {
 			return false, nil
 		}
-		sess.Status = StatusAbandoned
-		return true, nil
+		return false, fmt.Errorf("%w: session %s is already %s", ErrSessionConflict, id, sess.Status)
 	})
+}
+
+// markNext applies the status effect of an accepted workflow step. A routed
+// failure or a partial frontier leaves the session active.
+func (s *Session) markNext(terminal, failed bool) bool {
+	if s.Status != StatusActive {
+		return false
+	}
+	if failed {
+		s.Status = StatusFailed
+	} else if terminal {
+		s.Status = StatusReadyToFinish
+	}
+	return true
+}
+
+// markFinished takes the result of the caller's schema and evidence checks.
+func (s *Session) markFinished(force, evidenceOK bool) bool {
+	switch s.Status {
+	case StatusFinished, StatusAborted:
+		return false
+	}
+	if !force && (s.Status != StatusReadyToFinish || !evidenceOK) {
+		return false
+	}
+	if force {
+		s.ForcedFinish = true
+	}
+	s.Status = StatusFinished
+	return true
+}
+
+func (s *Session) markAborted() bool {
+	switch s.Status {
+	case StatusFinished, StatusAborted:
+		return false
+	default:
+		s.Status = StatusAborted
+		return true
+	}
+}
+
+// markAbandoned reports whether the caller must persist a status change.
+// The caller holds the session lock and distinguishes retries from conflicts.
+func (s *Session) markAbandoned() bool {
+	if s.Status == StatusFinished || s.Status == StatusAborted || s.Status == StatusAbandoned {
+		return false
+	}
+	s.Status = StatusAbandoned
+	return true
 }
 
 // Prune deletes only terminal (finished, aborted) or explicitly abandoned

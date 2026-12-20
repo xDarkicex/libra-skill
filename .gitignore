@@ -16,3 +16,12 @@ coverage.html
 .DS_Store
 .idea/
 .vscode/
+
+# Local authoring trees and credentials never belong in the CLI repository.
+/skills/
+/.private-tests/
+.env
+.env.*
+!.env.example
+*.pem
+*.key

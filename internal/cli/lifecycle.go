@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/xDarkicex/libra-skill/internal/errs"
+	"github.com/xDarkicex/libra-skill/internal/hub"
 	"github.com/xDarkicex/libra-skill/internal/model"
 	"github.com/xDarkicex/libra-skill/internal/output"
 	"github.com/xDarkicex/libra-skill/internal/registry"
@@ -128,6 +129,11 @@ func runDelete(cmd *cobra.Command, opts *options, name string) error {
 	if err != nil {
 		return err
 	}
+	if projectOverlay == "" {
+		if err := hub.Forget(opts.paths.root, name); err != nil {
+			return err
+		}
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		return errs.New(errs.CodeFailed, "delete skill %q: %v", name, err)
 	}
@@ -239,6 +245,9 @@ func runCommit(cmd *cobra.Command, opts *options, name string) error {
 	if err != nil {
 		return err
 	}
+	if err = checkHubPin(opts, name, projectOverlay); err != nil {
+		return err
+	}
 	res, err := store.Publish(cmd.Context(), dir, opts.cache(), projectOverlay, store.PublishOptions{
 		ExpectedBase: baseRev,
 		Version:      version,
@@ -248,8 +257,36 @@ func runCommit(cmd *cobra.Command, opts *options, name string) error {
 	if err != nil {
 		return mapStoreError(err)
 	}
+	return finishCommit(cmd, opts, res, projectOverlay)
+}
+
+func checkHubPin(opts *options, name, overlay string) error {
+	if overlay != "" {
+		return nil
+	}
+	return hub.CheckPin(opts.paths.root, name)
+}
+
+func finishCommit(cmd *cobra.Command, opts *options, res *store.PublishResult, overlay string) error {
+	name := res.Skill.Name
 	text := fmt.Sprintf("published %s revision %d (lsn %d)", name, res.Publication.Revision, res.Publication.LSN)
-	return writeOK(cmd, opts, "commit", res, text)
+	skip, _ := cmd.Flags().GetBool("no-push")
+	if overlay != "" || skip || res.Publication.Version == "" {
+		return writeOK(cmd, opts, "commit", res, text)
+	}
+	o := hub.Options{Root: opts.paths.root, Cache: opts.cache(), Entry: entryFor, Version: res.Publication.Version}
+	out, err := hub.AfterCommit(cmd.Context(), o, res.Skill)
+	if err != nil {
+		return errs.New(errs.CodeOf(err), "%s locally, hub push failed: %v. Check hub tracking %s before retrying hub push %s", text, err, name, name)
+	}
+	if out == nil {
+		return writeOK(cmd, opts, "commit", res, text)
+	}
+	data := struct {
+		*store.PublishResult
+		Hub *hub.Result `json:"hub"`
+	}{res, out}
+	return writeOK(cmd, opts, "commit", data, text+" and pushed to tracked hub")
 }
 
 func runShow(cmd *cobra.Command, opts *options, name string) error {
@@ -332,6 +369,9 @@ func renderHistory(res HistoryResult) string {
 func runRollback(cmd *cobra.Command, opts *options, name string, ref string) error {
 	dir, projectOverlay, err := resolveSkillDir(opts, name)
 	if err != nil {
+		return err
+	}
+	if err = checkHubPin(opts, name, projectOverlay); err != nil {
 		return err
 	}
 	if _, err := store.RecoverPublication(cmd.Context(), dir, opts.cache(), projectOverlay); err != nil {

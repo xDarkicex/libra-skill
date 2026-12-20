@@ -12,7 +12,7 @@
 
 Works with Claude Code · OpenAI Codex · Cursor · Antigravity · any agent that can run a shell command
 
-[How it works](#how-it-works) · [Quickstart](#quickstart) · [See it work](#see-it-work) · [Protocol](#agent-protocol-and-exit-codes) · [Compare](#how-it-compares) · [Commands](#command-reference) · [Spec](SPEC.md)
+[How it works](#how-it-works) · [Quickstart](#quickstart) · [GitHub hub](#sync-skills-through-a-github-repository) · [See it work](#see-it-work) · [Protocol](#agent-protocol-and-exit-codes) · [Compare](#how-it-compares) · [Commands](#command-reference) · [Spec](SPEC.md)
 
 </div>
 
@@ -70,6 +70,108 @@ make build
 ```
 
 `init` creates `~/.libra-skill` and writes a managed instruction block into `CLAUDE.md` / `AGENTS.md` (controlled by `agentdocs sync`) so the host agent knows how to discover and invoke skills.
+
+---
+
+## Sync skills through a GitHub repository
+
+Create a dedicated **empty repository** under your own account. Choose private visibility for personal skills. Public hubs work too. Use a build containing the hub commands on both machines. Git supplies your SSH or HTTPS credentials and commit identity. Check the destination and visibility before pushing. The CLI does not manage visibility.
+
+On the publishing workstation, connect the repository and publish one installed skill. Use `--source-root` when you also have original authoring files under `skills/<name>/`.
+
+```sh
+libra-skill hub init https://github.com/OWNER/skill-hub.git
+libra-skill hub push example --source-root ./skills --history
+libra-skill hub push --all --source-root ./skills --history
+```
+
+**Review the files before sharing.** Each snapshot includes the actual `.libravdb`, publication history, workflow definitions, collections, pinned objects, `draft.json`, scripts, references, assets and other working files, including ignored files. The optional authoring tree restores inside the installed skill as `hub-source/`, preserving templates, tools and the original YAML separately. With `--source-root`, `--all` selects only names in that directory. Without it, `--all` targets installed skills with databases under the selected storage root. Session cursors, scratch directories and trust approvals stay local.
+
+On another workstation, use the same repository and a compatible CLI build.
+
+```sh
+libra-skill hub init https://github.com/OWNER/skill-hub.git
+libra-skill hub skills
+libra-skill hub search golang
+libra-skill hub info example --json
+libra-skill hub versions example
+libra-skill hub download --all
+libra-skill verify-integrity
+libra-skill hub status
+libra-skill hub update --all --dry-run
+libra-skill hub update --all
+```
+
+### Manage multiple hubs
+
+`hub init` sets the repository named `default`. To save other repositories, give each a local name. `hub list` shows saved names and URLs offline. Use `hub skills` for the default skill catalog.
+
+```sh
+libra-skill hub add team https://github.com/ORG/team-skills.git
+libra-skill hub list
+libra-skill hub skills --from team
+libra-skill hub download example --from team
+libra-skill hub update example --from team --dry-run
+libra-skill hub push example --to team
+libra-skill hub remove team
+```
+
+Adding a hub leaves the default unchanged. Use `--to` with a saved name. A single-skill push follows an existing publication binding unless explicitly overridden. `remove` forgets a local name and keeps installed skills and the remote repository intact. After `hub remove default`, explicitly choose a name or run `hub init` again. No other repository becomes the default automatically.
+
+Read another public or accessible private hub without changing your configured push destination. This works even without running `hub init`.
+
+```sh
+libra-skill hub list --from https://github.com/OWNER/public-hub.git
+libra-skill hub download example --from https://github.com/OWNER/public-hub.git
+```
+
+**Public publishing exposes the complete snapshot**, including drafts, ignored files, database history and Git author metadata. Use a separate clean `--root` for public releases and review every file. A private repository made public also exposes its history. The CLI repository ignores its own `/skills/` directory, but this does not filter explicit hub pushes.
+
+For a single install, use `hub download example --with-deps` or select a captured snapshot with `hub download example --version 1.0.0`. Use a fresh `--root` to inspect an older snapshot alongside a newer one. The database always carries its history. `--history` adds browsable YAML for earlier publications. A historical YAML export cannot reconstruct unrecorded working files.
+
+After changes, use a new version for automatic publication or explicitly push the new revision. A published snapshot is immutable. `hub update` protects local drafts, modified files and newer snapshots. It stops at the first conflict and keeps earlier successful installs. Use `hub status` to inspect installed files. External authoring directories are never changed by updates.
+
+### Track releases and pin Git snapshots
+
+A successful `hub push` enables automatic publication for that skill. Downloading remembers where to fetch updates, with automatic publication disabled. To enable it for a downloaded skill, check the destination and run `hub track` while the installation matches the latest snapshot.
+
+```sh
+libra-skill hub track example --to team
+libra-skill hub tracking example
+libra-skill commit example --base 3 --version 1.2.0 --message "New workflow"
+libra-skill hub log example
+libra-skill hub rollback example <commit-hash>
+libra-skill hub pin example <commit-hash>
+libra-skill hub unpin example
+libra-skill hub update example
+libra-skill hub untrack example
+```
+
+Use the actual base revision and a new version. After a successful versioned commit, the CLI pushes only this skill to the saved repository. It checks the repository URL, skill ID and database ID. Changing a hub alias cannot redirect the push. A failed push leaves the local publication intact. Inspect `hub tracking example`, fix the cause, then retry `hub push example` without repeating the commit. Omit `--version` or pass `--no-push` to publish locally. Project overlays always publish locally.
+
+Tracking records are workstation-local. Use `hub track --all --to team` only when every skill in that repository is installed and intended for publishing. Include `--source-root ./skills` to attach external authoring files on future pushes. Test bundles are always published separately.
+
+Use a Git hash from `hub log`, including a unique prefix of at least seven hexadecimal digits. `hub rollback` restores the full captured installation and permits the next update. `hub pin` restores it and blocks updates and publication until `hub unpin`. Local changes and sessions needing a newer revision prevent rollback. Previous directories are retained under the storage root as `.hub-install-*-previous`. Neither command rewrites Git history. To publish a new revision based on older content instead, use the local `rollback` command.
+
+### Move private integration tests between workstations
+
+Only use a trusted private repository. From the CLI checkout, `hub push-tests` uploads `.private-tests/` and matching `skills/<name>/` trees for all skills already in that hub, including ignored files. Review these files and the repository visibility first. The CLI does not verify GitHub visibility.
+
+```sh
+libra-skill hub push-tests --to default
+```
+
+On the other workstation, run these commands from a clean, compatible CLI checkout after configuring the same hub. The test bundle is opt-in. Review its contents before running tests.
+
+```sh
+libra-skill hub download --all --with-tests
+libra-skill verify-integrity
+make test-private
+```
+
+The restore refuses to overwrite different workspace files. No test code runs during download. A normal skill download, update, or automatic push leaves private tests alone.
+
+The hub maintains a linked README, `index.json`, and per-skill manifests on `main`. Use only trusted repositories. Checksums detect damage, and anyone with write access can change both files and checksums. Symlinks, nested Git metadata and individual files of 100 MiB or larger are refused. Stop older CLI builds and external writers before syncing. Once installed, skills work offline.
 
 ---
 
@@ -287,11 +389,15 @@ libra-skill schema next --json
 
 ## Quality bar
 
+A clean public checkout needs no skill repositories, GitHub credentials or personal storage root. The hub tests use temporary local Git repositories. Public CI rejects a checkout containing `skills/` or `.private-tests/`.
+
+For local integration testing, place private skill trees in `skills/` and private Go tests in `.private-tests/internal/<package>/*_test.go`. Both directories are Git-ignored. Keep your own backup of those tests. Run `make test-private` with Python 3 and the toolchain required by your fixtures. It uses a temporary Go overlay so tests can access package internals without importing private code into public builds.
+
 ```sh
 make test                        # unit, property, integration, and Example* tests
-make race                        # race detector across all packages
-make vet                         # go vet ./...
-make complexity                  # gocyclo -over 9 . (every function has CC < 10)
+make race                        # race detector across public packages
+make vet                         # vet public packages
+make complexity                  # production Go functions must have CC < 10
 make fuzz                        # Go fuzzing across cli, output, model, registry, errs
 go test -run=^$ -bench=. ./internal/cli
 ```
@@ -304,6 +410,7 @@ go test -run=^$ -bench=. ./internal/cli
 - [x] Relational collections, read-only SQL + Cypher graph queries, FTS, bounded reads
 - [x] Pinned sessions, conditional branches, `on_failure`, parallel `fork` / `join`, sub-skills, `resume`
 - [x] `SKILL.md` ingest, lossless `skill.yaml` export, Claude / Codex `agentdocs` and `shim`
+- [x] Private GitHub hub with full database snapshots and verified restores
 - [x] Standalone `go install` + CI and GoReleaser release pipeline
 - [ ] **`libra-skill mcp`** — stdio MCP server exposing read and workflow commands for shell-less clients
 - [ ] **`match --explain`** — print glob, regex, token, and IDF scoring breakdown per candidate
@@ -315,11 +422,12 @@ go test -run=^$ -bench=. ./internal/cli
 ## Command reference
 
 <details>
-<summary><b>All 44 top-level commands (verified against <code>libra-skill --help</code>)</b></summary>
+<summary><b>Top-level commands (verified against <code>libra-skill --help</code>)</b></summary>
 
 | Group | Commands |
 | --- | --- |
 | Discovery & introspection | `list` `show` `index` `match` `search` `graph` `status` `verify-integrity` `capabilities` `schema` `version` |
+| Git hub | `hub` (`init` / `add` / `list` / `remove` / `skills` / `track` / `tracking` / `untrack` / `log` / `pin` / `unpin` / `rollback` / `push-tests` / `push` / `search` / `info` / `versions` / `download` / `status` / `update`) |
 | Lifecycle & storage | `init` `create` `update` `delete` `clone` `ingest` `export` `validate` `commit` `rollback` `tag` `history` `reindex` `gc` |
 | Draft authoring | `node` `edge` `resource` `collection` `dep` (`list` / `get` / `add` / `update` / `remove`; `resource` also supports `bind` / `unbind`) |
 | Workflow execution | `start` `next` `context` `query` `script` `verify` `resume` `finish` `abort` |

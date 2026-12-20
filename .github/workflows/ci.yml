@@ -7,31 +7,24 @@ on:
     branches: [main]
 
 jobs:
-  logiccheck-go127:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: 1.27.1
-          cache: true
-          cache-dependency-path: skills/formal-logic-audit/tools/logiccheck/go.sum
-      - name: Test logiccheck
-        working-directory: skills/formal-logic-audit/tools/logiccheck
-        run: go test ./...
-      - name: Build and smoke-test Go 1.27 extraction
-        run: skills/formal-logic-audit/tools/logiccheck/build.sh /tmp/logiccheck
-
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check public checkout
+        run: |
+          test ! -e skills
+          test ! -e .private-tests
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
       - name: Install gocyclo
         run: go install github.com/fzipp/gocyclo/cmd/gocyclo@latest
+      - name: Check public dependencies
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
       - name: Vet
         run: go vet ./...
       - name: Complexity gate (CC < 10)

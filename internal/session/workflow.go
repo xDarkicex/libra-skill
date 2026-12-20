@@ -433,7 +433,7 @@ func applyNextLocked(ctx context.Context, sess *Session, req NextRequest) (*Next
 func applyFailureTransition(sess *Session, snap *publishedSnapshot, req NextRequest) (*NextResult, error) {
 	edges := outgoingByKind(snap.edges, req.From, model.EdgeOnFailure)
 	if len(edges) == 0 {
-		sess.Status = StatusFailed
+		sess.markNext(false, true)
 		sess.BranchHistory = append(sess.BranchHistory, BranchStep{
 			From: req.From, Status: "fail", Timestamp: nowRFC3339(),
 		})
@@ -479,9 +479,7 @@ func completeTerminalNode(sess *Session, req NextRequest) *NextResult {
 		From: req.From, Status: "ok", Timestamp: nowRFC3339(),
 	})
 	terminal := len(sess.ActiveNodes) == 0
-	if terminal {
-		sess.Status = StatusReadyToFinish
-	}
+	sess.markNext(terminal, false)
 	return &NextResult{
 		SessionID:   sess.SessionID,
 		Revision:    sess.Revision + 1,
@@ -731,14 +729,10 @@ func Finish(ctx context.Context, sStore *Store, sessionID string, force bool) (*
 		if err != nil {
 			return false, err
 		}
-		if err := checkFinishPreconditions(sess, snap.skill.OutputSchema, force); err != nil {
+		if err := finishSession(sess, snap.skill.OutputSchema, force); err != nil {
 			return false, err
 		}
-		if force {
-			sess.ForcedFinish = true
-		}
 		sess.CleanupState = runTypedCleanup(sStore, sess)
-		sess.Status = StatusFinished
 		outcome = &FinalizeResult{
 			SessionID:    sess.SessionID,
 			Revision:     sess.Revision + 1,
@@ -754,17 +748,25 @@ func Finish(ctx context.Context, sStore *Store, sessionID string, force bool) (*
 	return outcome, nil
 }
 
-func checkFinishPreconditions(sess *Session, outputSchema *model.JSONSchema, force bool) error {
+func finishSession(sess *Session, outputSchema *model.JSONSchema, force bool) error {
+	var evidenceErr error
+	if !force && sess.Status == StatusReadyToFinish {
+		evidenceErr = finishEvidence(sess, outputSchema)
+	}
+	if sess.markFinished(force, evidenceErr == nil) {
+		return nil
+	}
+	if evidenceErr != nil {
+		return evidenceErr
+	}
 	if sess.Status == StatusFinished || sess.Status == StatusAborted {
 		return fmt.Errorf("%w: session %s is already %s", ErrSessionConflict, sess.SessionID, sess.Status)
 	}
-	if force {
-		return nil
-	}
-	if sess.Status != StatusReadyToFinish {
-		return fmt.Errorf("%w: session %s is %s, must reach a terminal node (ready_to_finish) before finish",
-			ErrSessionConflict, sess.SessionID, sess.Status)
-	}
+	return fmt.Errorf("%w: session %s is %s, must reach a terminal node (ready_to_finish) before finish",
+		ErrSessionConflict, sess.SessionID, sess.Status)
+}
+
+func finishEvidence(sess *Session, outputSchema *model.JSONSchema) error {
 	if HasBoundEvidence(outputSchema) {
 		return checkBoundEvidenceFinish(outputSchema, sess)
 	}
@@ -814,11 +816,10 @@ func hasPassingVerification(records []VerificationRecord) bool {
 func Abort(ctx context.Context, sStore *Store, sessionID string) (*FinalizeResult, error) {
 	var outcome *FinalizeResult
 	_, err := sStore.Mutate(sessionID, func(sess *Session) (bool, error) {
-		if sess.Status == StatusFinished || sess.Status == StatusAborted {
+		if !sess.markAborted() {
 			return false, fmt.Errorf("%w: session %s is already %s", ErrSessionConflict, sess.SessionID, sess.Status)
 		}
 		sess.CleanupState = runTypedCleanup(sStore, sess)
-		sess.Status = StatusAborted
 		outcome = &FinalizeResult{
 			SessionID:    sess.SessionID,
 			Revision:     sess.Revision + 1,

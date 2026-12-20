@@ -82,6 +82,7 @@ var (
 
 // commandSurface is every command SPEC.md names in §13.2.
 var commandSurface = []commandSpec{
+	hubSpec(),
 	// Discovery and routing.
 	{name: "show", use: "show <skill>", short: "Show a skill's published metadata", args: []argSpec{argSkill}},
 	{name: "match", short: "Match an intent or a file path to candidate skills", flags: []flagSpec{
@@ -137,6 +138,7 @@ var commandSurface = []commandSpec{
 	{name: "commit", use: "commit <skill>", short: "Publish a skill draft", args: []argSpec{argSkill}, flags: []flagSpec{
 		{name: "base", usage: "the revision the draft was based on", kind: flagString, required: true},
 		{name: "version", usage: "the SemVer tag to bind to the publication", kind: flagString},
+		{name: "no-push", kind: flagBool, usage: "publish locally without pushing a tracked version"},
 		{name: "message", usage: "the publication message", kind: flagString},
 	}},
 	{name: "rollback", use: "rollback <skill> <revision>", short: "Publish a new revision from an earlier one", args: []argSpec{

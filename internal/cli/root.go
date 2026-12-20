@@ -94,6 +94,8 @@ func newRootCmd(opts *options) *cobra.Command {
 	bindCRUDCommands(cmd, opts)
 	bindRetrievalCommands(cmd, opts)
 	bindP2Commands(cmd, opts)
+	bindHub(cmd, opts)
+	guardStorage(cmd, opts)
 
 	// An argument the root did not route to a subcommand is an unknown
 	// command, and the taxonomy calls that a usage error.

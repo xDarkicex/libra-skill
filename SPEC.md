@@ -249,7 +249,7 @@ The graph is interpreted as **two logical projections**. Only control-flow edges
       "name": "db-migration-auditor",
       "display_name": "DB Migration Auditor",
       "kind": "hybrid",
-      "path": "/Users/z3robit/.libra-skill/skills/db-migration-auditor",
+      "path": "/home/example/.libra-skill/skills/db-migration-auditor",
       "version": "1.4.0",
       "published_revision": 4,
       "published_lsn": 4821,
@@ -390,6 +390,27 @@ Validation failures exit `6` (config) with the specific rule and entity ID.
 
 - **`skill-yaml` (`skill.yaml`):** Canonical lossless YAML representation (`version: 1` required) of package metadata, nodes, edges, resources, dependencies, and relational collections. `export` emits sorted IDs/edges for deterministic diffs and supports `--revision <rev|semver>` to reconstruct any historical version, embedding each pinned resource's immutable bytes as `content_base64` (verified against `sha256` on `ingest`).
 - **`agent-skill` (`SKILL.md` + `scripts/` + `references/` + `assets/`):** Deterministic import mapping YAML frontmatter to routing metadata, preserving the Markdown body as an initial instruction node, and registering companion files (verified to reside strictly inside the source directory) as typed resources. Does not infer a DAG from prose. Both formats run §7.3 validation before staging or writing `draft.json`.
+
+---
+
+### 7.5 Git snapshot hub
+
+The optional `hub` transport uses a dedicated repository on branch `main`. `hub init <url>` validates an empty repository or a version-1 hub and records its GitHub HTTPS/SSH URL or absolute local path in `<root>/hub.json`. Git handles authentication. Public and private hubs use the same format. The version-1 configuration contains a `hubs` map from local names to Git URLs. Read a legacy JSON string as the URL named `default`. Save changes atomically with owner-only permissions. Operations without an explicit repository use the applicable skill binding or `default`. Hub discovery, download and update accept `--from <name|url>` for one invocation. Push accepts only `--to <name>` and rejects `--from`. Hub operations target the selected storage root's skills, independent of project overlays. Local commands require no remote access.
+
+- `hub init <url>` sets or replaces only `default`. `hub add <name> <url>` validates a repository before saving the name. Names are case sensitive, begin with an ASCII letter or digit, and may also contain dots, underscores and hyphens. Reject duplicate names (4) and the reserved name `default` (2). `hub list` returns sorted local `hubs` entries with `name`, `url` and `default`. `hub remove <name>` forgets only that mapping. Both work offline. Removal never promotes another hub or deletes skills or repositories. Unknown names return 3 and a missing implicit default returns 6.
+- `hub push <skill>|--all [--source-root <parent>] [--history]` captures each selected installation with a published database. A single push accepts `--version` as an assertion on the current snapshot. An untagged publication uses `r<revision>`. With a source parent, bulk selection is restricted to skill directories under that parent. The corresponding source tree is included under the reserved `hub-source/` directory, replacing any staged copy. Publisher receipts in `<root>/hub-published/` associate the installed file digest with its augmented snapshot. They exclude external authoring files from local status comparisons.
+- Capture the database bytes, IDs, LSNs, tags, publication records, historical objects, draft and working files. Preserve file contents, permission bits and empty directories. Exclude top-level draft and publication locks. Reject a pending publication journal, symlinks, special files, nested Git metadata and files at least 100 MiB. Global session state, scratch, trust, registry and credentials are outside the snapshot. A restored draft stays separate from published state.
+- The root README links to `skills/<name>/README.md`. `index.json` maps names to versioned manifests also written as `skills/<name>/manifest.json`. Each `versions/r<N>/` snapshot contains `installed/`, `files.json` and canonical `skill.yaml`. The release SHA-256 covers the JSON file inventory including relative paths, permission modes and file SHA-256 digests. `--history` also exports YAML for prior revisions without inventing missing historical file trees. Identical pushes are idempotent. A revision or version cannot be rebound to different snapshot bytes. A successor must preserve the existing skill and database identity, publications and tags. Push one ordinary Git commit for the batch, never force.
+- `hub skills` (also `hub list --from <name|url>`), `search <query>`, `info <skill>`, `versions <skill>` and `status` expose remote inventory, case-insensitive name/description search, metadata, captured releases and installation comparisons. `hub download <skill>|--all` installs the latest capture by default. A single download may select a captured version or numeric revision with `--version`. `hub update <skill>|--all [--dry-run]` targets installed skills. Both operations support `--with-deps` for dependency-first traversal with version checks. Dry runs report comparisons without installing.
+- Installation verifies paths, inventory, file hashes, database identity, published content hash and referenced objects in a temporary directory before replacing a skill. Rebuild its registry entry from the database with the destination path. Restore the previous directory on registry failure. A matching snapshot is a no-op. Refuse downgrades, unrecognized local files, edits and divergent publications. Bulk installation proceeds per skill and stops at the first error. No downloaded script is run or newly trusted.
+- Participating CLI processes use a shared storage-directory lock for ordinary access and an exclusive lock during hub commands. Contention returns unreachable (7). Repository conflicts return conflict (4), malformed inventories or checksums return config (6), unsafe paths return refused (5), and unknown snapshots return not found (3). Git availability and access errors return unreachable (7). The remote must be trusted. Hashes provide integrity within the selected Git tree, without authenticating its author.
+
+### 7.6 Repository bindings, Git history and private integration tests
+
+- A fresh root has no hubs. Successful pushes bind publication to the selected repository. A download records a read origin without newly enabling publication. `hub track <skill>|--all [--to <name>] [--source-root <parent>]` enables publishing for exact installed matches. `hub tracking <skill>` inspects the local record. `hub untrack <skill>` forgets it. Store repository name and URL, immutable skill/database IDs, optional absolute source root, publication flag and optional Git pin under `<root>/hub-tracking/<skill>.json`. Never include these records in skill snapshots.
+- Single-skill updates use the recorded origin. Bulk updates group installations by origin. An explicit `--from` selects one repository. Single-skill pushes follow saved publishing bindings unless explicitly overridden with `--to`. Refuse stale or retargeted repository aliases and cross-hub bulk pushes. Automatic publication is limited to a matching tracked global installation after successful `commit --version`. Skip it for overlays, unversioned commits and `--no-push`. Include hub results alongside the existing commit data on success. On transport failure report the local publication and failed push with the applicable error code. Retry through `hub push`, never by replaying a local commit.
+- `hub log <skill>` lists Git commits changing the skill manifest. `hub rollback <skill> <hash>` and `hub pin <skill> <hash>` resolve unique hexadecimal prefixes of at least seven digits reachable from main. Match the historical release digest and publication lineage against the retained snapshots before installation. Reject dirty or unknown installations and any rollback that would invalidate a stored session or dependency pin. Keep the displaced directory as a local backup. These are installation operations distinct from §5.3 publication rollback. A pin records the full Git hash, suppresses updates, and blocks commit, local rollback, untracking and pushes. `hub unpin` removes the pin without installing another version.
+- `hub push-tests --to <name>` explicitly publishes a separate `private-tests/` inventory and test workspace containing the checkout's `.private-tests/` and matching skill authoring trees. Only `hub download --all --with-tests` restores those trees to the working directory. Verify the inventory, reject unsafe entries and refuse conflicting files. Never execute downloaded tests or include the bundle in ordinary pushes. Repository visibility and test trust remain user responsibilities.
 
 ---
 
@@ -582,6 +603,7 @@ Every `--json` response uses a versioned envelope:
 ### 13.2 Commands
 
 - **Discovery & routing:** `list`, `show`, `index`, `match`, `search`, `graph`, `status [--integrity]`, `verify-integrity`, `capabilities`, `schema <command>`
+- **Git hub (§7.5):** `hub init|add|list|remove|skills|track|tracking|untrack|log|pin|unpin|rollback|push-tests|push|search|info|versions|status|download|update`
 - **Lifecycle:** `init`, `create`, `update`, `delete [--force]`, `clone`, `ingest [--format skill-yaml|agent-skill]`, `export [--revision <rev>]`, `validate`, `commit --base <rev> [--version <semver>] [--message <m>]`, `rollback <skill> <rev>`, `tag`, `history`, `reindex`, `gc`
 - **Authoring CRUD (edits `draft.json`, non-upsert):**
   - `node list|get|add|update|remove <skill> ...`
@@ -678,6 +700,8 @@ internal/
 ---
 
 ## 17. Verification & mandatory acceptance criteria
+
+Public build, module resolution, lint and tests must work without personal skills, private tests or a configured hub. Keep private integration tests under the ignored `.private-tests/` tree. Only the explicit `make test-private` target overlays them into public packages. Public CI must never fetch private skill repositories.
 
 All four test layers and all 20 mandatory acceptance tests are required for v1 completion:
 

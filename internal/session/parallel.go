@@ -222,7 +222,7 @@ func collectJoinedResults(nodeResults map[string]any, required []string) map[str
 func waitAtJoinBarrier(sess *Session, joinID string, fromID string) *NextResult {
 	sess.recordJoinArrival(joinID, fromID)
 	if len(sess.ActiveNodes) == 0 {
-		sess.Status = StatusFailed
+		sess.markNext(false, true)
 	}
 	return &NextResult{
 		SessionID:      sess.SessionID,

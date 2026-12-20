@@ -3,21 +3,25 @@ VERSION ?= dev
 LDFLAGS := -X github.com/xDarkicex/libra-skill/internal/cli.version=$(VERSION)
 FUZZTIME ?= 30s
 
-.PHONY: all build test race property fuzz fuzz-cli fuzz-output fuzz-model fuzz-registry fuzz-errs fmt vet complexity clean
+.PHONY: all build test test-private race property fuzz fuzz-cli fuzz-output fuzz-model fuzz-registry fuzz-errs fmt vet complexity clean
 
 all: build
 
 ## build: compile the CLI into bin/libra-skill
 build:
-	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/libra-skill
+	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/libra-skill
 
 ## test: run the unit, property and integration tests
 test:
-	go test ./...
+	go test ./cmd/... ./internal/...
+
+## test-private: overlay local integration tests without including them in the module
+test-private:
+	python3 scripts/test-private.py
 
 ## race: run the tests under the race detector
 race:
-	go test -race ./...
+	go test -race ./cmd/... ./internal/...
 
 ## property: run the property-based tests only
 property:
@@ -56,11 +60,11 @@ fmt:
 
 ## vet: run go vet
 vet:
-	go vet ./...
+	go vet ./cmd/... ./internal/...
 
 ## complexity: report functions above the cyclomatic complexity limit
 complexity:
-	gocyclo -over 9 .
+	gocyclo -over 9 -ignore '_test\.go$$' cmd internal
 
 ## clean: remove build artifacts
 clean:
