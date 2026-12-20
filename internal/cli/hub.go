@@ -2,12 +2,12 @@ package cli
 
 import (
 	"os"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
 	"github.com/xDarkicex/libra-skill/internal/errs"
 	"github.com/xDarkicex/libra-skill/internal/hub"
+	"github.com/xDarkicex/libra-skill/internal/platform"
 )
 
 func hubSpec() commandSpec {
@@ -97,14 +97,13 @@ type commandHandler func(*cobra.Command, []string) error
 
 func guardedRun(opts *options, run commandHandler) commandHandler {
 	return func(cmd *cobra.Command, args []string) error {
-		mode := syscall.LOCK_SH
-		if exclusiveStorage(cmd) {
-			mode = syscall.LOCK_EX
+		exclusive := exclusiveStorage(cmd)
+		if exclusive {
 			if err := os.MkdirAll(opts.paths.root, 0700); err != nil {
 				return err
 			}
 		}
-		dir, err := os.Open(opts.paths.root)
+		dir, err := platform.OpenStorage(opts.paths.root)
 		if os.IsNotExist(err) {
 			return run(cmd, args)
 		}
@@ -112,7 +111,7 @@ func guardedRun(opts *options, run commandHandler) commandHandler {
 			return err
 		}
 		defer dir.Close()
-		if err = syscall.Flock(int(dir.Fd()), mode|syscall.LOCK_NB); err != nil {
+		if err = platform.TryLock(dir, exclusive); err != nil {
 			return errs.Unreachable("storage busy: %v", err)
 		}
 		return run(cmd, args)

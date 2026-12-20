@@ -6,12 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/xDarkicex/libra-skill/internal/model"
+	"github.com/xDarkicex/libra-skill/internal/platform"
 	"github.com/xDarkicex/libra-skill/internal/store"
+	"github.com/xDarkicex/libra-skill/internal/testutil"
 )
 
 func hubGit(t *testing.T, dir string, args ...string) string {
@@ -118,7 +120,7 @@ func checkHubRestore(t *testing.T, a, b string) {
 	if string(testHubFile(t, tmpl)) != "{{.Name}}\r\n" {
 		t.Fatal("template bytes")
 	}
-	if stat, err := os.Stat(tmpl); err != nil || stat.Mode().Perm() != 0751 {
+	if stat, err := os.Stat(tmpl); err != nil || (runtime.GOOS != "windows" && stat.Mode().Perm() != 0751) {
 		t.Fatal("template mode", err)
 	}
 	if !strings.Contains(mustRunOK(t, "--root", b, "resource", "get", "guide", "ref-locks-md", "--mode", "content"), "ACCESS EXCLUSIVE") {
@@ -195,16 +197,18 @@ func TestHubDependenciesIntegrityAndFailure(t *testing.T) {
 	expectHubCode(t, a, 2, "push", "../test")
 	expectHubCode(t, a, 2, "init", "ext::bad")
 	expectHubCode(t, a, 3, "info", "absent")
-	if err := os.Symlink(a, filepath.Join(a, "skills/flow/link")); err != nil {
-		t.Fatal(err)
-	}
-	expectHubCode(t, a, 5, "push", "flow")
-	dir, err := os.Open(a)
+	t.Run("reject symlink", func(t *testing.T) {
+		if err := testutil.Symlink(t, a, filepath.Join(a, "skills/flow/link")); err != nil {
+			t.Fatal(err)
+		}
+		expectHubCode(t, a, 5, "push", "flow")
+	})
+	dir, err := platform.OpenStorage(a)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	if err = syscall.Flock(int(dir.Fd()), syscall.LOCK_SH); err != nil {
+	if err = platform.TryLock(dir, false); err != nil {
 		t.Fatal(err)
 	}
 	expectHubCode(t, a, 7, "download", "--all")
@@ -238,12 +242,12 @@ func TestHubPreservesWorkflowPinsAndRollsBackRegistryFailure(t *testing.T) {
 
 func TestHubLockAllowsDiscovery(t *testing.T) {
 	root := t.TempDir()
-	dir, err := os.Open(root)
+	dir, err := platform.OpenStorage(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	if err = syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+	if err = platform.TryLock(dir, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"version"}, {"capabilities"}, {"schema", "hub push"}} {

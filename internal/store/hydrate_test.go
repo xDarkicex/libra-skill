@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/xDarkicex/libra-skill/internal/model"
+	"github.com/xDarkicex/libra-skill/internal/testutil"
 )
 
 func setupHydrateFixture(t *testing.T) (string, model.Resource) {
@@ -95,7 +96,7 @@ func TestHydrateRejectsSymlinkedPublishedObject(t *testing.T) {
 	if err := os.WriteFile(outside, content, 0o600); err != nil {
 		t.Fatalf("write outside object: %v", err)
 	}
-	if err := os.Symlink(outside, path); err != nil {
+	if err := testutil.Symlink(t, outside, path); err != nil {
 		t.Fatalf("symlink object: %v", err)
 	}
 	if _, err := HydrateResource(dir, res, "", HydrateRequest{Mode: HydrateContent}); !errors.Is(err, ErrObjectIntegrity) {
@@ -107,10 +108,14 @@ func TestHydrateRejectsEscapingDraftSourcePaths(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	_ = os.WriteFile(outside, []byte("secret"), 0o644)
-	_ = os.Symlink(outside, filepath.Join(dir, "escape-link"))
 
 	res := model.Resource{ID: "r1", Name: "r1.txt", Kind: model.ResourceReference}
 	for _, bad := range []string{outside, "../outside.txt", "escape-link"} {
+		if bad == "escape-link" {
+			if err := testutil.Symlink(t, outside, filepath.Join(dir, bad)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if _, err := HydrateResource(dir, res, bad, HydrateRequest{Mode: HydrateContent}); !errors.Is(err, ErrPathEscape) {
 			t.Fatalf("HydrateResource(%q) err = %v, want ErrPathEscape", bad, err)
 		}

@@ -352,7 +352,8 @@ func TestRootFlagSelectsTheStorageRoot(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr)
 	}
-	if !strings.Contains(stdout, root) {
+	quoted, _ := json.Marshal(root)
+	if !strings.Contains(stdout, string(quoted)) {
 		t.Fatalf("stdout = %q, want the resolved root %q", stdout, root)
 	}
 }

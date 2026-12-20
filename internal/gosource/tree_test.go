@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/xDarkicex/libra-skill/internal/testutil"
 )
 
 func TestTreeSnapshot(t *testing.T) {
@@ -36,8 +38,10 @@ func snapshotFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(filepath.Join(root, "a"), filepath.Join(root, "linked")); err != nil {
-		t.Fatal(err)
-	}
+	t.Run("link fixture", func(t *testing.T) {
+		if err := testutil.Symlink(t, filepath.Join(root, "a"), filepath.Join(root, "linked")); err != nil {
+			t.Fatal(err)
+		}
+	})
 	return root
 }

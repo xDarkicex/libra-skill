@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
+
 	"time"
 
 	"github.com/xDarkicex/libra-skill/internal/model"
@@ -469,18 +469,19 @@ func executeProcess(ctx context.Context, req ExecRequest, resolved *resolvedScri
 	stdout := newCappedBuffer(maxBytes, cancel)
 	stderr := newCappedBuffer(maxBytes, cancel)
 
-	cmd := exec.Command(execPath, req.Args...)
+	cmd := scriptCommand(execPath, resolved.resource.Name, req.Args)
 	cmd.Dir = resolved.scratchDir
 	cmd.Env = buildAllowedEnv(resolved.skillDir, resolved.scratchDir, req.SessionID)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var group processGroup
+	defer group.close()
 
 	start := time.Now()
-	if err := cmd.Start(); err != nil {
+	if err := group.start(cmd); err != nil {
 		return nil, fmt.Errorf("start script %q: %w", resolved.resource.Name, err)
 	}
-	waitErr := waitWithProcessGroupKill(runCtx, cmd)
+	waitErr := group.wait(runCtx, cmd)
 	dur := time.Since(start)
 
 	return buildExecResult(req, resolved, stdout, stderr, dur, runCtx.Err(), waitErr)
@@ -498,18 +499,7 @@ func resolveTimeout(req ExecRequest, res model.Resource) time.Duration {
 
 const postKillDrainTimeout = 2 * time.Second
 
-func killProcessGroup(cmd *exec.Cmd) error {
-	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
-		return nil
-	}
-	err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	if err == nil || errors.Is(err, syscall.ESRCH) {
-		return nil
-	}
-	return fmt.Errorf("kill process group %d: %w", cmd.Process.Pid, err)
-}
-
-func waitWithProcessGroupKill(ctx context.Context, cmd *exec.Cmd) error {
+func (group processGroup) wait(ctx context.Context, cmd *exec.Cmd) error {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -517,7 +507,7 @@ func waitWithProcessGroupKill(ctx context.Context, cmd *exec.Cmd) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		killErr := killProcessGroup(cmd)
+		killErr := group.kill(cmd)
 		select {
 		case err := <-done:
 			return errors.Join(err, killErr)
