@@ -18,3 +18,11 @@ This repository defines `libra-skill`, a Go CLI for versioned, queryable agent k
 - Make the smallest change that satisfies the task while preserving the specification.
 - Do not claim that a libraVDB guarantee is verified unless the relevant source or test has been checked.
 - Update `SPEC.md` when implementation decisions change a specified contract.
+
+## Phase releases for formal-logic-audit
+
+After every completed phase of `formal-logic-audit`, publish the skill to the private `libra-skill-hub` and verify the remote source before reporting completion.
+
+- Check the installed revision, draft, destination and `libra-skill hub tracking formal-logic-audit --json`. Confirm publication is enabled with this checkout's `skills` as the source root. Review the entire skill tree for unintended files.
+- Ingest `skills/formal-logic-audit/skill.yaml`, validate the draft and run the relevant tests. Use a new SemVer and the current base revision for the versioned skill commit. If automatic publication fails after local commit, retry `libra-skill hub push formal-logic-audit --source-root ./skills` without repeating the commit.
+- Fetch the hub from its remote. Check the version and revision in the manifest. Compare every relative path, file digest and executable bit under the fetched revision's `installed/hub-source/` against `skills/formal-logic-audit/`. Report the remote commit, version, revision and file count. Treat missing, extra or changed files as a failed release check.
