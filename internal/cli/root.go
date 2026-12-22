@@ -22,10 +22,12 @@ import (
 	"github.com/xDarkicex/libra-skill/internal/errs"
 	"github.com/xDarkicex/libra-skill/internal/output"
 	"github.com/xDarkicex/libra-skill/internal/registry"
+	"github.com/xDarkicex/libra-skill/internal/runner"
 )
 
 // options are the settings shared by every command.
 type options struct {
+	observe      runner.ReceiptObserver
 	root         string
 	registryPath string
 	json         bool
@@ -115,7 +117,12 @@ func newRootCmd(opts *options) *cobra.Command {
 // A failure is reported once, on stderr, and the code it reports is the code
 // the process exits with.
 func Run(args []string, stdout, stderr io.Writer) int {
-	opts := &options{}
+	return RunWithObserver(args, stdout, stderr, nil)
+}
+
+// RunWithObserver lets a trusted host annotate script replies after persistence.
+func RunWithObserver(args []string, stdout, stderr io.Writer, observe runner.ReceiptObserver) int {
+	opts := &options{observe: observe}
 	cmd := newRootCmd(opts)
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)

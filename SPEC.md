@@ -579,6 +579,8 @@ This is a **restricted script runner**, not an OS sandbox. Declared scripts exec
 
 ---
 
+A host build may attach a trusted in-process receipt observer. It runs only after a session script receipt is saved and the session lock released. In JSON mode a nonempty hint appears as optional `data.advisory` on the script response. The hint is outside the script streams, exit status, session record and proof bindings. The standard CLI installs no observer.
+
 ## 13. Command surface & versioned protocol
 
 Explicit subcommands only. Every command supports `--json` (machine-readable envelope on stdout; human diagnostics on stderr).

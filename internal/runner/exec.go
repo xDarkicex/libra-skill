@@ -37,8 +37,13 @@ var (
 	ErrScriptFailed      = errors.New("script exited with non-zero status")
 )
 
+// ReceiptObserver runs after the session lock is released. The snapshot
+// includes the new receipt as its last run. Its reply is advisory only.
+type ReceiptObserver func(root string, saved *session.Session) string
+
 // ExecRequest describes one restricted script invocation.
 type ExecRequest struct {
+	Observe         ReceiptObserver
 	Root            string
 	SkillDir        string
 	SkillName       string
@@ -51,6 +56,7 @@ type ExecRequest struct {
 
 // ExecResult is the structured output of one script execution (§12).
 type ExecResult struct {
+	Advisory   string `json:"advisory,omitempty"`
 	SkillName  string `json:"skill_name"`
 	ScriptName string `json:"script_name"`
 	SHA256     string `json:"sha256"`
@@ -215,7 +221,7 @@ func recordSessionScriptRun(req ExecRequest, res *ExecResult, evidence scriptEvi
 	}
 	rec := makeScriptRunRecord(req, res, evidence)
 	sStore := session.NewStore(req.Root)
-	_, err := sStore.Mutate(req.SessionID, func(s *session.Session) (bool, error) {
+	saved, err := sStore.Mutate(req.SessionID, func(s *session.Session) (bool, error) {
 		if evidence.bound {
 			s.PendingScriptRuns--
 		}
@@ -224,6 +230,9 @@ func recordSessionScriptRun(req ExecRequest, res *ExecResult, evidence scriptEvi
 	})
 	if err != nil {
 		return fmt.Errorf("record session script evidence: %w", err)
+	}
+	if req.Observe != nil && res != nil {
+		res.Advisory = req.Observe(req.Root, saved)
 	}
 	return nil
 }

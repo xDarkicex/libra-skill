@@ -93,6 +93,7 @@ func runScript(cmd *cobra.Command, opts *options, args []string) error {
 	}
 	sessID, _ := cmd.Flags().GetString("session")
 	res, err := runner.Run(cmd.Context(), runner.ExecRequest{
+		Observe:    opts.observe,
 		Root:       opts.paths.root,
 		SkillDir:   dir,
 		SkillName:  skillName,
